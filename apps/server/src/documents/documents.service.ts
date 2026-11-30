@@ -442,6 +442,11 @@ export class DocumentsService {
       ? this.duplicateWarning(principal, patientId, result)
       : result;
   }
+  async contentSize(principal: Principal, patientId: string, uploadId: string) {
+    if (!isUuid(uploadId)) throw new NotFoundException();
+    const i = await this.intake(principal, patientId);
+    return i.core.contentSize(patientId, uploadId, i.authorize);
+  }
   async content(
     principal: Principal,
     patientId: string,

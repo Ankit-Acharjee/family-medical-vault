@@ -17,14 +17,14 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import type { BeginUpload } from '@fmv/contracts';
-import {
-  maximumDocumentBytes,
-  maximumExtractionRequestBytes,
-} from '@fmv/contracts';
+import { maximumExtractionRequestBytes } from '@fmv/contracts';
 import { AuthBoundaryGuard, cookie, cookieName } from '../auth/auth.http.js';
 import { AuthService } from '../auth/auth.service.js';
 import { DocumentsService } from './documents.service.js';
 import { IntakeError } from './intake.js';
+import { UploadBodyAdmission } from './upload-body.js';
+
+const uploadBodies = new UploadBodyAdmission();
 
 @Controller('api/patients/:patientId')
 @UseGuards(AuthBoundaryGuard)
@@ -412,19 +412,14 @@ export class DocumentsController {
     @Param('uploadId') u: string,
   ) {
     const principal = await this.principal(req);
-    // Authenticate/authorize before buffering; no global large-body parser.
-    await this.documents.categories(principal, p);
-    const chunks: Buffer[] = [];
-    let size = 0;
-    for await (const chunk of req) {
-      const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-      size += b.length;
-      if (size > maximumDocumentBytes)
-        throw new HttpException('Too large', 413);
-      chunks.push(b);
-    }
+    // Resolve the exact reservation and current category authority before reading.
+    const expected = await this.operation(() =>
+      this.documents.contentSize(principal, p, u),
+    );
     return this.operation(() =>
-      this.documents.content(principal, p, u, Buffer.concat(chunks)),
+      uploadBodies.receive(req, expected, (body) =>
+        this.documents.content(principal, p, u, body),
+      ),
     );
   }
   @Post('uploads/:uploadId/finalize') async finalize(

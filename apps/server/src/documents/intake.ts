@@ -227,6 +227,26 @@ export class DocumentIntake {
     );
   }
 
+  async contentSize(
+    patientId: string,
+    uploadId: string,
+    authorize: IntakeAuthorization,
+  ): Promise<number> {
+    return this.lock(
+      lockKey('upload', patientId, uploadId),
+      async (metadata) => {
+        const record = await this.upload(
+          metadata,
+          patientId,
+          uploadId,
+          authorize,
+        );
+        this.available();
+        return record.bytes;
+      },
+    );
+  }
+
   async content(
     patientId: string,
     uploadId: string,

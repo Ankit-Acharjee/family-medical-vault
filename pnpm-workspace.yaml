@@ -4,3 +4,6 @@ packages:
 
 onlyBuiltDependencies:
   - '@prisma/engines'
+
+overrides:
+  '@prisma/config>effect': '3.22.1'

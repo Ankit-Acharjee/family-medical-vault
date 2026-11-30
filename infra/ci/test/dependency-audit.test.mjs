@@ -1,10 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
-  checkAudit,
-  runDependencyAudit,
-  exceptionExpiry,
-} from '../dependency-audit.mjs';
+import { checkAudit, runDependencyAudit } from '../dependency-audit.mjs';
 const now = new Date('2026-11-18T12:00:00Z');
 const advisory = () => ({
   github_advisory_id: 'GHSA-fc5q-39xc-vjpf',
@@ -33,8 +29,9 @@ const report = (a) => ({
     },
   },
 });
-test('only exact approved development advisory/version/path is accepted; production and other severe issues fail', () => {
-  assert.equal(checkAudit(report(advisory()), true, now).excepted, 1);
+test('all high and critical advisories fail without legacy exceptions', () => {
+  assert.equal(checkAudit(report()).excepted, 0);
+  assert.throws(() => checkAudit(report(advisory()), true, now), /blocks/);
   assert.throws(() => checkAudit(report(advisory()), false, now), /blocks/);
   for (const patch of [
     { github_advisory_id: 'GHSA-xxxx-yyyy-zzzz' },
@@ -48,24 +45,25 @@ test('only exact approved development advisory/version/path is accepted; product
       checkAudit(report({ ...advisory(), ...patch }), true, now),
     );
 });
-test('exception expires automatically; malformed or incomplete audit data fails closed', () => {
-  for (const date of [new Date(exceptionExpiry), new Date('invalid')])
-    assert.throws(() => checkAudit(report(), true, date), /expired/);
+test('clean reports remain valid after the retired exception; malformed reports fail closed', () => {
+  assert.equal(checkAudit(report(), true, new Date('2026-12-01')).excepted, 0);
   for (const input of [
     {},
     { error: { message: 'registry down' } },
     { ...report(), advisories: { 1: advisory() } },
     { ...report(), advisories: [] },
+    { ...report(), advisories: true },
+    { ...report(), advisories: 'invalid' },
   ])
     assert.throws(() => checkAudit(input, true, now));
 });
 test('production is audited first without mutating ignore options; full scan still runs', () => {
   const calls = [];
-  runDependencyAudit(now, (_cmd, args) => {
+  runDependencyAudit((_cmd, args) => {
     calls.push(args);
     return {
-      status: calls.length === 1 ? 0 : 1,
-      stdout: JSON.stringify(report(calls.length === 1 ? null : advisory())),
+      status: 0,
+      stdout: JSON.stringify(report()),
     };
   });
   assert.deepEqual(calls, [
@@ -84,7 +82,7 @@ test('process errors, invalid registry JSON and production vulnerabilities stop 
   ]) {
     let calls = 0;
     assert.throws(() =>
-      runDependencyAudit(now, () => {
+      runDependencyAudit(() => {
         calls++;
         return result;
       }),
