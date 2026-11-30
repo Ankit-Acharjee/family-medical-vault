@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as schedule, clearTimeout as cancel } from 'node:timers';
 import { OriginalExportService } from '../../dist/documents/original-export.service.js';
 export async function verifyOriginalExport(f) {
   const {
@@ -205,6 +206,67 @@ export async function verifyOriginalExport(f) {
         cancelled.signal,
       ),
       status(503),
+    );
+    // Abort after the sole export slot was acquired and the archive was built.
+    // Returning those already-built bytes must still fail before delivery.
+    const cancellation = new globalThis.AbortController();
+    let archiveEntered, archiveRelease;
+    const archiveStarted = new Promise((resolve) => (archiveEntered = resolve)),
+      archiveGate = new Promise((resolve) => (archiveRelease = resolve));
+    const cancellationBody = body(await prepare(principal));
+    exporter.archive = async (...args) => {
+      const bytes = await originalArchive(...args);
+      archiveEntered();
+      await archiveGate;
+      return bytes;
+    };
+    const pendingCancellation = exporter
+      .export(principal, patient.id, cancellationBody, cancellation.signal)
+      .then(
+        (value) => ({ value }),
+        (error) => ({ error }),
+      );
+    let deadline;
+    try {
+      await Promise.race([
+        archiveStarted,
+        pendingCancellation.then(() => {
+          throw Error('Synthetic cancellation never reached archive');
+        }),
+        new Promise((_, reject) => {
+          deadline = schedule(
+            () =>
+              reject(Error('Synthetic archive admission exceeded deadline')),
+            10000,
+          );
+        }),
+      ]);
+      await assert.rejects(
+        exporter.export(principal, patient.id, cancellationBody, signal()),
+        status(503),
+      );
+      cancellation.abort();
+      archiveRelease();
+      const outcome = await pendingCancellation;
+      assert.equal(Object.hasOwn(outcome, 'value'), false);
+      assert.ok(status(503)(outcome.error));
+    } finally {
+      cancel(deadline);
+      cancellation.abort();
+      archiveRelease();
+      exporter.archive = originalArchive;
+      await pendingCancellation;
+    }
+    assert.equal(
+      (
+        await exporter.export(
+          principal,
+          patient.id,
+          body(await prepare(principal)),
+          signal(),
+        )
+      ).bytes.readUInt32LE(0),
+      0x04034b50,
     );
     const stale = await prepare(reader);
     await owner.query(

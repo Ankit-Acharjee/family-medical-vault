@@ -48,6 +48,9 @@ export class OriginalExportController {
     req.once('aborted', cancel);
     res.once('close', closed);
     try {
+      // A disconnect may have happened while principal verification awaited IO.
+      if (req.aborted || res.destroyed) cancel();
+      abort.signal.throwIfAborted();
       const result = await this.originals.export(
         principal,
         p,

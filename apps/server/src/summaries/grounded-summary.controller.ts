@@ -51,6 +51,9 @@ export class GroundedSummaryController {
     req.once('aborted', cancel);
     res.once('close', closed);
     try {
+      // Events emitted during principal verification cannot be observed later.
+      if (req.aborted || res.destroyed) cancel();
+      abort.signal.throwIfAborted();
       const result = await this.summaries.export(
         principal,
         p,

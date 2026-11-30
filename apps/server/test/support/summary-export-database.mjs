@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
+import { setTimeout as schedule, clearTimeout as cancel } from 'node:timers';
 import { canonicalSummarySnapshot } from '@fmv/contracts';
 export async function verifySummaryExport(f, summary, manual) {
   const {
@@ -284,6 +285,127 @@ export async function verifySummaryExport(f, summary, manual) {
       i: true,
       clock: false,
     });
+    // Occupy both admitted slots after archive construction. Cancellation must
+    // discard every result without audit writes, then both slots must be usable.
+    const cancellationBaseline = await count(),
+      cancellationBody = await make(),
+      cancellationArchive = summary.archive;
+    for (const cancelling of [true, false]) {
+      const controllers = [
+        new globalThis.AbortController(),
+        new globalThis.AbortController(),
+      ];
+      let entered = 0,
+        markStarted,
+        release;
+      const started = new Promise((resolve) => (markStarted = resolve)),
+        gate = new Promise((resolve) => (release = resolve));
+      summary.archive = async (...args) => {
+        const bytes = await cancellationArchive(...args);
+        if (++entered === 2) markStarted();
+        await gate;
+        return bytes;
+      };
+      const pending = controllers.map((controller) =>
+        summary
+          .export(
+            principal,
+            patient.id,
+            { ...cancellationBody, requestId: randomUUID() },
+            controller.signal,
+          )
+          .then(
+            (value) => ({ value }),
+            (error) => ({ error }),
+          ),
+      );
+      let deadline;
+      try {
+        await Promise.race([
+          started,
+          ...pending.map((operation) =>
+            operation.then(() => {
+              throw Error('Synthetic cancellation never reached both archives');
+            }),
+          ),
+          new Promise((_, reject) => {
+            deadline = schedule(
+              () =>
+                reject(Error('Synthetic summary admission exceeded deadline')),
+              10000,
+            );
+          }),
+        ]);
+        assert.equal(await count(), cancellationBaseline);
+        await assert.rejects(
+          summary.export(principal, patient.id, cancellationBody, signal()),
+          status(503),
+        );
+        if (cancelling)
+          for (const controller of controllers) controller.abort();
+        release();
+        const outcomes = await Promise.all(pending);
+        for (const outcome of outcomes) {
+          if (cancelling) {
+            assert.equal(Object.hasOwn(outcome, 'value'), false);
+            assert.ok(status(503)(outcome.error));
+          } else {
+            assert.equal(Object.hasOwn(outcome, 'error'), false);
+            assert.equal(outcome.value.bytes.readUInt32LE(0), 0x04034b50);
+          }
+        }
+        assert.equal(
+          await count(),
+          cancellationBaseline + (cancelling ? 0 : 2),
+        );
+      } finally {
+        cancel(deadline);
+        for (const controller of controllers) controller.abort();
+        release();
+        summary.archive = cancellationArchive;
+        await Promise.all(pending);
+      }
+    }
+
+    // Abort in final authorization after INSERT is visible inside that exact
+    // transaction: the subsequent signal check must roll the audit back.
+    const finalBody = await make(),
+      auditBaseline = await count(),
+      finalAbort = new globalThis.AbortController(),
+      authorize = summary.authorize;
+    let auditSeenInsideTransaction = false;
+    summary.authorize = async (...args) => {
+      const result = await authorize.apply(summary, args);
+      if (args[4] && !auditSeenInsideTransaction) {
+        const rows = await args[0].$queryRawUnsafe(
+          'SELECT count(*)::int AS n FROM fmv.summary_export_events WHERE patient_id=$1::uuid AND request_id=$2::uuid',
+          patient.id,
+          finalBody.requestId,
+        );
+        if (rows[0].n === 1) {
+          auditSeenInsideTransaction = true;
+          finalAbort.abort();
+        }
+      }
+      return result;
+    };
+    try {
+      await assert.rejects(
+        summary.export(principal, patient.id, finalBody, finalAbort.signal),
+        status(503),
+      );
+      assert.equal(auditSeenInsideTransaction, true);
+      assert.equal(await count(), auditBaseline);
+    } finally {
+      summary.authorize = authorize;
+    }
+    assert.equal(
+      (
+        await summary.export(principal, patient.id, await make(), signal())
+      ).bytes.readUInt32LE(0),
+      0x04034b50,
+    );
+    assert.equal(await count(), auditBaseline + 1);
   } finally {
     if (grants.length) await revoke(grants);
   }
