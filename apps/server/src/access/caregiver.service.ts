@@ -421,11 +421,19 @@ export class CaregiverService implements OnModuleDestroy {
       );
       // Revoke only grants derived from this exact authority; unrelated independent
       // grants for the same caregiver remain intact. Expiry cannot exceed parents.
-      const revoked = await db.$queryRaw<
-        { id: string }[]
-      >`WITH RECURSIVE descendants AS (SELECT id FROM fmv.access_grants WHERE id=${id}::uuid AND patient_id=${p}::uuid UNION SELECT dep.grant_id FROM fmv.access_grant_dependencies dep JOIN descendants d ON dep.parent_grant_id=d.id WHERE dep.patient_id=${p}::uuid) UPDATE fmv.access_grants SET revoked_at=statement_timestamp() WHERE id IN (SELECT id FROM descendants) AND revoked_at IS NULL RETURNING id`;
-      for (const r of revoked)
-        await event(db, p, a.accountId, 'grant.revoked', r.id);
+      // Keep denial and all corresponding events atomic without one database
+      // round trip per descendant. Repeated revocation appends no duplicate events.
+      await db.$executeRaw`WITH RECURSIVE descendants AS (
+        SELECT id FROM fmv.access_grants WHERE id=${id}::uuid AND patient_id=${p}::uuid
+        UNION
+        SELECT dep.grant_id FROM fmv.access_grant_dependencies dep
+        JOIN descendants d ON dep.parent_grant_id=d.id WHERE dep.patient_id=${p}::uuid
+      ), revoked AS (
+        UPDATE fmv.access_grants SET revoked_at=statement_timestamp()
+        WHERE patient_id=${p}::uuid AND id IN (SELECT id FROM descendants) AND revoked_at IS NULL
+        RETURNING id,patient_id
+      ) INSERT INTO fmv.access_events(id,patient_id,actor_account_id,kind,grant_id)
+        SELECT pg_catalog.gen_random_uuid(),patient_id,${a.accountId}::uuid,'grant.revoked',id FROM revoked`;
       return {};
     });
   }

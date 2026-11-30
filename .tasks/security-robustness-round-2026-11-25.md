@@ -2,6 +2,8 @@
 
 ## Resumed verification — 30 November 2026
 
+Follow-on grant-revocation finding is now fixed and locally verified; see `grant-revocation-hardening-report.md` for the atomic SQL,97-grant rollback/replay proof and final API407/nativeDB30 results. The earlier NOT FIXED entry below describes the25November state.
+
 Requirement mapping: DOC-07 recoverable intake, SEC-02 current authorization, SEC-05 privacy hygiene and SEC-06 abuse controls. This slice adds resource bounds without changing grant semantics.
 
 Execution review is available again. Updated full API suite405/405 passed, native disposable database suite29/29 plus synthetic encrypted recovery drill passed, and two additional real loopback HTTP admission tests passed. Tiny chunked bodies prove two occupied slots reject a third before body iteration, missing/unauthorized reservations still deny, disconnection releases capacity, and complete bodies retain admission through object storage until retry succeeds. No real records or hosted writes were used; the recovery drill explicitly retains its independent-ledger/full-original limitations. Astra re-reviewed the pending upload/dependency source without material findings; Native Sol supplied the HTTP cases and next grant-revocation fixture draft.

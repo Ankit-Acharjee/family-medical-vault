@@ -1,3 +1,4 @@
+import { verifyCaregiverDescendants } from '../support/caregiver-descendants-database.mjs';
 import { verifyLedgerStaging } from '../support/ledger-staging-database.mjs';
 import { verifyAccessActivity } from '../support/access-activity-database.mjs';
 import { verifyProfileActivation } from '../support/profile-activation-database.mjs';
@@ -2600,6 +2601,20 @@ test('disposable PostgreSQL migration and runtime security lifecycle', async (t)
           await other.onModuleDestroy();
           await access.onModuleDestroy();
         }
+      },
+    );
+
+    await stage(
+      'broad descendant revocation audits each new denial once, preserves independent authority and rolls back audit failure',
+      async () => {
+        const runtime = await connect(runtimeUrl);
+        await verifyCaregiverDescendants({
+          owner,
+          runtime,
+          runtimeUrl,
+          vault,
+          insertGrant,
+        });
       },
     );
 
