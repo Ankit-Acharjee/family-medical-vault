@@ -15,37 +15,130 @@ export const config = {
 };
 export class MemoryStore extends AuthStore {
   rows = new Map();
+  lifecycles = new Map();
+  serial = 0n;
   counters = new Map();
   queue = Promise.resolve();
-  async insert(row) {
-    this.rows.set(row.idHash, globalThis.structuredClone(row));
-  }
-  async locked(hash, run) {
+  async exclusive(run) {
     const previous = this.queue;
     let release;
     this.queue = new Promise((done) => {
       release = done;
     });
     await previous;
+    const rows = globalThis.structuredClone(this.rows),
+      lifecycles = globalThis.structuredClone(this.lifecycles);
     try {
-      return await run(
-        globalThis.structuredClone(this.rows.get(hash) ?? null),
-        {
-          put: async (row) => {
-            this.rows.set(row.idHash, globalThis.structuredClone(row));
-          },
-          remove: async (key) => {
-            this.rows.delete(key);
-          },
-          removeUser: async (user) => {
-            for (const [key, row] of this.rows)
-              if (row.userId === user) this.rows.delete(key);
-          },
-        },
-      );
+      return await run();
+    } catch (error) {
+      this.rows = rows;
+      this.lifecycles = lifecycles;
+      // Like a PostgreSQL sequence, allocated order values survive rollback.
+      throw error;
     } finally {
       release();
     }
+  }
+  nextOrder() {
+    this.serial++;
+    return this.serial.toString();
+  }
+  async order() {
+    return this.exclusive(() => this.nextOrder());
+  }
+  lifecycle(issuer, subject) {
+    return globalThis.structuredClone(
+      this.lifecycles.get(JSON.stringify([issuer, subject])) ?? {
+        issuer,
+        subject,
+        generation: '0',
+        deactivatedAt: null,
+      },
+    );
+  }
+  transaction(issuer, subject) {
+    const bound = typeof issuer === 'string' && typeof subject === 'string';
+    const readState = () => this.lifecycle(issuer, subject);
+    return {
+      get lifecycle() {
+        return bound ? readState() : null;
+      },
+      put: async (row) => {
+        this.rows.set(row.idHash, globalThis.structuredClone(row));
+      },
+      read: async (hash) =>
+        globalThis.structuredClone(this.rows.get(hash) ?? null),
+      remove: async (hash) => {
+        this.rows.delete(hash);
+      },
+      removeUser: async (user) => {
+        for (const [hash, row] of this.rows)
+          if (
+            row.userId === user &&
+            (bound ? row.issuer === issuer : row.issuer == null)
+          )
+            this.rows.delete(hash);
+      },
+      transition: async (kind) => {
+        if (
+          !bound ||
+          !['deactivated', 'reactivated', 'sessions.revoked'].includes(kind)
+        )
+          throw Error('Invalid synthetic lifecycle transition');
+        const current = this.lifecycle(issuer, subject);
+        if (
+          (kind === 'deactivated' && current.deactivatedAt !== null) ||
+          (kind === 'reactivated' && current.deactivatedAt === null)
+        )
+          throw Error('Invalid synthetic lifecycle transition');
+        const next = {
+          ...current,
+          generation: this.nextOrder(),
+          deactivatedAt:
+            kind === 'reactivated'
+              ? null
+              : kind === 'deactivated'
+                ? (current.deactivatedAt ?? new Date())
+                : current.deactivatedAt,
+        };
+        this.lifecycles.set(JSON.stringify([issuer, subject]), next);
+        for (const [hash, row] of this.rows)
+          if (row.issuer === issuer && row.userId === subject)
+            this.rows.delete(hash);
+        return globalThis.structuredClone(next);
+      },
+    };
+  }
+  async identity(issuer, subject, run) {
+    return this.exclusive(async () => {
+      const state = this.lifecycle(issuer, subject);
+      this.lifecycles.set(JSON.stringify([issuer, subject]), state);
+      return run(
+        globalThis.structuredClone(state),
+        this.transaction(issuer, subject),
+      );
+    });
+  }
+  async insert(row) {
+    return this.exclusive(() => {
+      if (this.rows.has(row.idHash))
+        throw Object.assign(
+          Error('Synthetic session identity already exists'),
+          { code: '23505' },
+        );
+      this.rows.set(row.idHash, globalThis.structuredClone(row));
+    });
+  }
+  async read(hash) {
+    return this.exclusive(() =>
+      globalThis.structuredClone(this.rows.get(hash) ?? null),
+    );
+  }
+  async locked(hash, run) {
+    return this.exclusive(() => {
+      const row = globalThis.structuredClone(this.rows.get(hash) ?? null);
+      return run(row, this.transaction(row?.issuer, row?.userId));
+    });
   }
   async limit(id, _until, max) {
     const count = (this.counters.get(id) ?? 0) + 1;
@@ -59,10 +152,19 @@ export class MemoryStore extends AuthStore {
     });
   }
   async takeUser(idHash) {
-    return this.locked(idHash, async (row, tx) => {
-      if (!row?.userId || row.expiresAt.getTime() <= Date.now()) return false;
-      await tx.removeUser(row.userId);
-      return true;
+    return this.exclusive(async () => {
+      const row = globalThis.structuredClone(this.rows.get(idHash) ?? null);
+      if (!row?.userId || row.expiresAt.getTime() <= Date.now()) return null;
+      const tx = this.transaction(row.issuer, row.userId);
+      if (row.issuer != null) {
+        if (
+          typeof row.generation !== 'string' ||
+          tx.lifecycle.generation !== row.generation
+        )
+          return null;
+        await tx.transition('sessions.revoked');
+      } else await tx.removeUser(row.userId);
+      return row;
     });
   }
   async close() {}

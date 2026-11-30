@@ -1,3 +1,4 @@
+import { verifyAccountLifecycle } from './support/account-lifecycle.mjs';
 import { verifyCaregiverDescendants } from '../support/caregiver-descendants-database.mjs';
 import { verifyLedgerStaging } from '../support/ledger-staging-database.mjs';
 import { verifyAccessActivity } from '../support/access-activity-database.mjs';
@@ -340,15 +341,15 @@ test('disposable PostgreSQL migration and runtime security lifecycle', async (t)
         );
         assert.equal(
           result.rowCount,
-          34,
-          'All reviewed foundation through encrypted staging migrations must exist',
+          35,
+          'All reviewed foundation through account lifecycle migrations must exist',
         );
         assert.equal(
           result.rows
             .map((row) => row.migration_name)
             .sort()
             .join(','),
-          '20261105000100_foundation,20261105000300_auth_sessions,20261105000400_person_identity,20261110000100_patient_permissions,20261110000200_document_intake,20261110000300_caregiver_approvals,20261111000100_object_generations,20261111000200_patient_object_layout,20261112000100_document_display_titles,20261112000200_document_trash,20261113000100_saved_extractions,20261113000200_extraction_search,20261114000100_saved_metadata,20261114000200_clinical_review,20261115000100_clinical_withdrawal,20261115000200_diagnosis_statements,20261115000300_medication_source_fields,20261115000400_processing_consent,20261116000100_pdf_pages_ocr,20261116000200_measurement_comparability,20261117000100_manual_readings,20261117000200_medication_reconciliation,20261117000300_medication_source_identity,20261117000400_medication_inventory,20261117000500_medication_schedules,20261118000100_summary_exports,20261118000200_temporary_links,20261118000300_private_emergency,20261118000400_managed_profiles,20261119000100_profile_activation,20261119000200_access_activity_index,20261119000300_security_activity_indexes,20261122000100_link_revocation_outbox,20261123000100_ledger_ciphertext_staging',
+          '20261105000100_foundation,20261105000300_auth_sessions,20261105000400_person_identity,20261110000100_patient_permissions,20261110000200_document_intake,20261110000300_caregiver_approvals,20261111000100_object_generations,20261111000200_patient_object_layout,20261112000100_document_display_titles,20261112000200_document_trash,20261113000100_saved_extractions,20261113000200_extraction_search,20261114000100_saved_metadata,20261114000200_clinical_review,20261115000100_clinical_withdrawal,20261115000200_diagnosis_statements,20261115000300_medication_source_fields,20261115000400_processing_consent,20261116000100_pdf_pages_ocr,20261116000200_measurement_comparability,20261117000100_manual_readings,20261117000200_medication_reconciliation,20261117000300_medication_source_identity,20261117000400_medication_inventory,20261117000500_medication_schedules,20261118000100_summary_exports,20261118000200_temporary_links,20261118000300_private_emergency,20261118000400_managed_profiles,20261119000100_profile_activation,20261119000200_access_activity_index,20261119000300_security_activity_indexes,20261122000100_link_revocation_outbox,20261123000100_ledger_ciphertext_staging,20261130000100_account_lifecycle',
         );
         assert.ok(result.rows.every((row) => row.finished && row.active));
       }
@@ -444,7 +445,7 @@ test('disposable PostgreSQL migration and runtime security lifecycle', async (t)
           .map((row) => row.tablename)
           .sort()
           .join(','),
-        'access_events,access_grant_dependencies,access_grants,access_invitations,app_accounts,auth_rate_limits,auth_sessions,comparison_sources,document_categories,document_clinical_reviews,document_diagnosis_reviews,document_events,document_extractions,document_medication_reviews,document_metadata_snapshots,document_object_attempts,document_processing_consents,documents,emergency_profile_entries,emergency_profile_events,managed_profile_creations,manual_measurement_events,manual_measurements,measurement_comparisons,medication_inventory,medication_inventory_events,medication_reconciliation_events,medication_reconciliations,medication_schedule_events,medication_schedules,medication_source_records,persons,processing_provider_policies,profile_activation_events,profile_activations,restore_ledger_events,restore_ledger_policies,restore_ledger_publications,summary_export_events,temporary_link_access_events,temporary_links',
+        'access_events,access_grant_dependencies,access_grants,access_invitations,app_accounts,auth_lifecycle,auth_lifecycle_events,auth_rate_limits,auth_sessions,comparison_sources,document_categories,document_clinical_reviews,document_diagnosis_reviews,document_events,document_extractions,document_medication_reviews,document_metadata_snapshots,document_object_attempts,document_processing_consents,documents,emergency_profile_entries,emergency_profile_events,managed_profile_creations,manual_measurement_events,manual_measurements,measurement_comparisons,medication_inventory,medication_inventory_events,medication_reconciliation_events,medication_reconciliations,medication_schedule_events,medication_schedules,medication_source_records,persons,processing_provider_policies,profile_activation_events,profile_activations,restore_ledger_events,restore_ledger_policies,restore_ledger_publications,summary_export_events,temporary_link_access_events,temporary_links',
         'Only reviewed application tables may exist',
       );
       const permissions = await query(
@@ -590,6 +591,17 @@ test('disposable PostgreSQL migration and runtime security lifecycle', async (t)
           await primary.onModuleDestroy();
           await other.onModuleDestroy();
         }
+      },
+    );
+
+    await stage(
+      'Account lifecycle binds sessions, orders transitions and rolls back failed audits',
+      async () => {
+        await verifyAccountLifecycle({
+          runtime: await connect(runtimeUrl),
+          runtimeUrl,
+          owner,
+        });
       },
     );
 

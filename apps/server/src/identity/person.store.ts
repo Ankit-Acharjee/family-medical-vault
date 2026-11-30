@@ -3,8 +3,13 @@ import type { OnModuleDestroy } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import type { OwnPerson } from '@fmv/contracts';
 import { PrismaClient } from '../generated/prisma/client.js';
+import { assertActivePrincipal } from '../auth/lifecycle.js';
 
-export type Principal = { issuer: string; subject: string };
+export type Principal = {
+  issuer: string;
+  subject: string;
+  authGeneration?: string;
+};
 export abstract class PersonStore {
   abstract find(principal: Principal): Promise<OwnPerson | null>;
   abstract create(
@@ -26,16 +31,22 @@ export class PrismaPersonStore extends PersonStore implements OnModuleDestroy {
       log: [],
     });
   }
-  async find({ issuer, subject }: Principal) {
-    const rows = await this.db.$queryRaw<OwnPerson[]>`
+  async find(principal: Principal) {
+    const { issuer, subject } = principal;
+    return this.db.$transaction(async (db) => {
+      await assertActivePrincipal(db, principal);
+      const rows = await db.$queryRaw<OwnPerson[]>`
       SELECT p.id, p.display_name AS "displayName"
       FROM fmv.persons p JOIN fmv.app_accounts a ON a.id = p.owner_account_id
       WHERE a.issuer = ${issuer} AND a.subject = ${subject}`;
-    return rows[0] ?? null;
+      return rows[0] ?? null;
+    });
   }
-  async create({ issuer, subject }: Principal, displayName: string) {
+  async create(principal: Principal, displayName: string) {
+    const { issuer, subject } = principal;
     return this.db.$transaction(
       async (db) => {
+        await assertActivePrincipal(db, principal);
         // Conflicts wait for the winning transaction. The subsequent statement at
         // READ COMMITTED sees its committed row; no UPDATE privilege is needed.
         await db.$executeRaw`INSERT INTO fmv.app_accounts (id, issuer, subject)

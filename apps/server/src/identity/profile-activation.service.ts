@@ -14,6 +14,7 @@ import {
 import { PrismaClient } from '../generated/prisma/client.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { opaque, digest, validOpaque } from '../auth/auth.crypto.js';
+import { assertActivePrincipal } from '../auth/lifecycle.js';
 import { isUuid } from '../access/permission.service.js';
 import {
   transactionActor,
@@ -178,6 +179,7 @@ export class ProfileActivationService implements OnModuleDestroy {
     const hash = hashActivationToken(token);
     if (!hash) throw new NotFoundException();
     return this.tx(async (db) => {
+      await assertActivePrincipal(db, principal);
       const found = (
         await db.$queryRawUnsafe<Row[]>(
           `SELECT ${columns} FROM fmv.profile_activations WHERE token_sha256=$1`,
@@ -296,6 +298,7 @@ export class ProfileActivationService implements OnModuleDestroy {
         )
       )[0];
       if (!found) throw new NotFoundException();
+      await assertActivePrincipal(db, principal);
       await db.$executeRaw`INSERT INTO fmv.app_accounts(id,issuer,subject) VALUES(${randomUUID()}::uuid,${principal.issuer},${principal.subject}) ON CONFLICT(issuer,subject) DO NOTHING`;
       const actor = await transactionActor(db, principal);
       await db.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${'identity-account:' + actor},0))`;

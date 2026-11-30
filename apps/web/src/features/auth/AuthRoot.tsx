@@ -13,6 +13,10 @@ import type { AuthMode } from './AuthPanel';
 import { Button } from '../../components/ui/button';
 import { useTheme } from '../../hooks/use-theme';
 import { PersonPanel } from './PersonPanel';
+import {
+  AccountLifecycleControls,
+  ReactivationPanel,
+} from './AccountLifecyclePanel';
 import type { OwnPersonResult } from '@fmv/contracts';
 import './account.css';
 import { PatientProvider } from '../patients';
@@ -52,10 +56,19 @@ async function loadAccount(): Promise<AuthAccount> {
     !('contextId' in value) ||
     typeof value.contextId !== 'string' ||
     !value.contextId ||
-    value.contextId.length > 256
+    value.contextId.length > 256 ||
+    ('status' in value &&
+      value.status !== undefined &&
+      value.status !== 'deactivated')
   )
     throw new Error('Invalid account response');
-  return { email: value.email, contextId: value.contextId };
+  return {
+    email: value.email,
+    contextId: value.contextId,
+    ...('status' in value && value.status === 'deactivated'
+      ? { status: 'deactivated' as const }
+      : {}),
+  };
 }
 const modeFromHash = (): AuthMode => {
   const value = window.location.hash.replace('#auth-', '');
@@ -73,17 +86,22 @@ export function AuthRoot({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [lifecycleNotice, setLifecycleNotice] = useState('');
+  const [lifecycleError, setLifecycleError] = useState('');
+  const authMutation = useRef(false);
   const [personState, setPersonState] = useState<OwnPersonResult | null>(null);
   const [personError, setPersonError] = useState('');
   const [personBusy, setPersonBusy] = useState(false);
   const personSubmitting = useRef(false);
   const personVersion = useRef(0);
+  const [personRefresh, setPersonRefresh] = useState(0);
   const [hash, setHash] = useState(window.location.hash);
   const [mode, setMode] = useState<AuthMode>(modeFromHash);
   const { theme, toggleTheme } = useTheme();
   const loadVersion = useRef(0);
 
   const load = useCallback(async () => {
+    if (authMutation.current) return;
     const version = ++loadVersion.current;
     try {
       const boot = await request<AuthBootstrap>('bootstrap');
@@ -187,7 +205,8 @@ export function AuthRoot({ children }: { children: ReactNode }) {
     window.location.hash = `auth-${next}`;
   };
   async function action(work: () => Promise<void>) {
-    if (busy || !bootstrap?.enabled) return;
+    if (authMutation.current || busy || !bootstrap?.enabled) return;
+    authMutation.current = true;
     ++personVersion.current;
     personSubmitting.current = false;
     setPersonState(null);
@@ -196,6 +215,8 @@ export function AuthRoot({ children }: { children: ReactNode }) {
     setBusy(true);
     setError('');
     setNotice('');
+    setLifecycleNotice('');
+    setLifecycleError('');
     try {
       await work();
     } catch (error) {
@@ -212,6 +233,7 @@ export function AuthRoot({ children }: { children: ReactNode }) {
         changeMode('login');
       }
     } finally {
+      authMutation.current = false;
       setBusy(false);
     }
   }
@@ -223,7 +245,7 @@ export function AuthRoot({ children }: { children: ReactNode }) {
     personSubmitting.current = false;
     setPersonState(null);
     setPersonError('');
-    if (accountPage && account) {
+    if (accountPage && account && account.status !== 'deactivated') {
       setPersonBusy(true);
       void request<OwnPersonResult>('person')
         .then((result) => {
@@ -247,13 +269,118 @@ export function AuthRoot({ children }: { children: ReactNode }) {
     };
     // Refresh by authenticated identity, not by account object allocation.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accountPage, account?.contextId, account?.email]);
+  }, [
+    accountPage,
+    account?.contextId,
+    account?.email,
+    account?.status,
+    personRefresh,
+  ]);
   useEffect(() => {
     if (accountPage && account)
       document.getElementById('account-title')?.focus();
     if (!account || accountPage)
       document.title = `${accountPage && account ? 'Your account' : 'Account access'} | Family Medical Vault`;
   }, [accountPage, account]);
+  async function lifecycleAction(kind: 'deactivate' | 'reactivate') {
+    if (authMutation.current || !bootstrap?.enabled || !account)
+      throw Error('Unavailable');
+    authMutation.current = true;
+    ++loadVersion.current;
+    ++personVersion.current;
+    personSubmitting.current = false;
+    setPersonState(null);
+    setPersonBusy(false);
+    setBusy(true);
+    setLifecycleError('');
+    setError('');
+    clearIncomingLink();
+    clearActivationSeed();
+    setActivation(null);
+    try {
+      await request(kind, bootstrap.csrf, {
+        confirmed: true,
+        contextId: account.contextId,
+      });
+      ++loadVersion.current;
+      if (kind === 'deactivate') {
+        setAccount(null);
+        window.location.hash = 'auth-login';
+        setLifecycleNotice(
+          'Your app access is deactivated. Sign in again when you want to reactivate it.',
+        );
+      } else {
+        const next = await loadAccount();
+        if (next.status === 'deactivated') throw Error('Unavailable');
+        setAccount(next);
+        setLifecycleNotice('');
+        window.location.hash = 'account';
+      }
+    } catch (failure) {
+      const message =
+        'The request could not be confirmed. Check your account status before trying again.';
+      setLifecycleError(message);
+      try {
+        const refreshedAccount = await loadAccount();
+        setAccount(refreshedAccount);
+        if (
+          refreshedAccount.status !== 'deactivated' &&
+          window.location.hash === '#account'
+        )
+          setPersonRefresh((current) => current + 1);
+      } catch {
+        setAccount(null);
+        setPersonBusy(false);
+        window.location.hash = 'auth-login';
+      }
+      throw failure;
+    } finally {
+      authMutation.current = false;
+      setBusy(false);
+    }
+  }
+  if (account?.status === 'deactivated')
+    return (
+      <main className="auth-screen">
+        <div className="auth-theme">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={toggleTheme}
+            aria-label={
+              theme === 'light'
+                ? 'Switch to dark theme'
+                : 'Switch to light theme'
+            }
+          >
+            {theme === 'light' ? (
+              <Moon aria-hidden="true" />
+            ) : (
+              <Sun aria-hidden="true" />
+            )}
+          </Button>
+        </div>
+        <ReactivationPanel
+          key={account.contextId}
+          email={account.email}
+          busy={busy}
+          {...(lifecycleError ? { error: lifecycleError } : {})}
+          onReactivate={() => lifecycleAction('reactivate')}
+          onSignOut={() =>
+            action(async () => {
+              try {
+                await request('logout', bootstrap?.csrf, {});
+              } finally {
+                setAccount(null);
+                setActivation(null);
+                clearIncomingLink();
+                window.location.hash = 'auth-login';
+              }
+            })
+          }
+        />
+      </main>
+    );
   if (account && activation && mode !== 'reset')
     return (
       <ActivationClaimView
@@ -315,7 +442,7 @@ export function AuthRoot({ children }: { children: ReactNode }) {
               busy={personBusy}
               {...(personError ? { error: personError } : {})}
               onCreate={(displayName) => {
-                if (personSubmitting.current) return;
+                if (authMutation.current || personSubmitting.current) return;
                 const version = personVersion.current;
                 personSubmitting.current = true;
                 setPersonBusy(true);
@@ -375,16 +502,32 @@ export function AuthRoot({ children }: { children: ReactNode }) {
               {busy ? 'Signing out…' : 'Sign out'}
             </Button>
           </div>
+          <AccountLifecycleControls
+            key={account.contextId}
+            busy={busy}
+            {...(lifecycleError ? { error: lifecycleError } : {})}
+            onDeactivate={async () => {
+              try {
+                await lifecycleAction('deactivate');
+                return true;
+              } catch {
+                return false;
+              }
+            }}
+          />
         </section>
       ) : (
         <AuthPanel
           mode={mode}
           busy={busy || !bootstrap?.enabled}
-          {...(error ? { error } : {})}
-          {...(notice || getIncomingLink()
+          {...(lifecycleError || error
+            ? { error: lifecycleError || error }
+            : {})}
+          {...(lifecycleNotice || notice || getIncomingLink()
             ? {
                 notice: [
                   notice,
+                  lifecycleNotice,
                   getIncomingLink()
                     ? 'If you sign in with Google, reopen the original access link after signing in.'
                     : '',

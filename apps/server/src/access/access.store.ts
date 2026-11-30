@@ -8,6 +8,7 @@ import type {
 } from '@fmv/contracts';
 import { PrismaClient } from '../generated/prisma/client.js';
 import type { Principal } from '../identity/person.store.js';
+import { assertActivePrincipal } from '../auth/lifecycle.js';
 
 export type StoredGrant = {
   id: string;
@@ -82,11 +83,10 @@ export class PrismaAccessStore extends AccessStore implements OnModuleDestroy {
       log: [],
     });
   }
-  async load(
-    { issuer, subject }: Principal,
-    patientId: string,
-  ): Promise<AccessSnapshot> {
+  async load(principal: Principal, patientId: string): Promise<AccessSnapshot> {
     return this.db.$transaction(async (db) => {
+      await assertActivePrincipal(db, principal);
+      const { issuer, subject } = principal;
       const [clock] = await db.$queryRaw<
         { now: Date }[]
       >`SELECT statement_timestamp() AS now`;
@@ -112,8 +112,10 @@ export class PrismaAccessStore extends AccessStore implements OnModuleDestroy {
       };
     });
   }
-  async list({ issuer, subject }: Principal): Promise<PatientSummary[]> {
+  async list(principal: Principal): Promise<PatientSummary[]> {
     return this.db.$transaction(async (db) => {
+      await assertActivePrincipal(db, principal);
+      const { issuer, subject } = principal;
       const [account] = await db.$queryRaw<
         { id: string }[]
       >`SELECT id FROM fmv.app_accounts WHERE issuer = ${issuer} AND subject = ${subject}`;

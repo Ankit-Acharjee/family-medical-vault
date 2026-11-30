@@ -5,6 +5,7 @@ import type { Principal } from '../identity/person.store.js';
 import { AccessStore } from './access.store.js';
 import type { AccessSnapshot, StoredGrant } from './access.store.js';
 import { isUuid } from './permission.service.js';
+import { assertActivePrincipal } from '../auth/lifecycle.js';
 type Tx = Prisma.TransactionClient;
 export const scopeFromGrant = (r: {
   scopeKind: PermissionScope['kind'];
@@ -16,7 +17,9 @@ export const scopeFromGrant = (r: {
     : r.scopeKind === 'category'
       ? { kind: 'category', categoryId: r.categoryId! }
       : { kind: 'document', documentId: r.documentId! };
-export async function transactionActor(db: Tx, { issuer, subject }: Principal) {
+export async function transactionActor(db: Tx, principal: Principal) {
+  await assertActivePrincipal(db, principal);
+  const { issuer, subject } = principal;
   const [a] = await db.$queryRaw<
     { id: string }[]
   >`SELECT id FROM fmv.app_accounts WHERE issuer=${issuer} AND subject=${subject}`;

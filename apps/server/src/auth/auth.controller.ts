@@ -11,7 +11,13 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ApiProperty, ApiTags } from '@nestjs/swagger';
-import { IsEmail, IsString, MaxLength, MinLength } from 'class-validator';
+import {
+  IsEmail,
+  IsString,
+  MaxLength,
+  MinLength,
+  Equals,
+} from 'class-validator';
 import type { Request, Response } from 'express';
 import type {
   AuthAccount,
@@ -59,6 +65,16 @@ class ResetDto {
   password!: string;
 }
 class EmptyDto {}
+class LifecycleConfirmationDto {
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(100)
+  contextId!: string;
+  @ApiProperty({ enum: [true] })
+  @Equals(true)
+  confirmed!: true;
+}
 class CreatePersonDto {
   @ApiProperty({ minLength: 1, maxLength: 100 })
   @Transform(({ value }: { value: unknown }) =>
@@ -112,6 +128,33 @@ export class AuthController {
     } catch {
       throw new ServiceUnavailableException();
     }
+  }
+  @Post('deactivate')
+  @HttpCode(200)
+  @UseGuards(AuthBoundaryGuard)
+  async deactivate(
+    @Body() _body: LifecycleConfirmationDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    await this.auth.deactivate(this.read(request, 'session'), _body.contextId);
+    clearCookie(response, this.auth.config!.secure, 'session');
+    return { ok: true };
+  }
+  @Post('reactivate')
+  @HttpCode(200)
+  @UseGuards(AuthBoundaryGuard)
+  async reactivate(
+    @Body() _body: LifecycleConfirmationDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const id = await this.auth.reactivate(
+      this.read(request, 'session'),
+      _body.contextId,
+    );
+    setCookie(response, this.auth.config!.secure, 'session', id);
+    return { ok: true };
   }
   @Post('person')
   @HttpCode(200)

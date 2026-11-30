@@ -11,14 +11,48 @@ datasource db {
 
 // These are internal backend sessions, never patient identities or grants.
 model AuthSession {
-  idHash    String   @id @map("id_hash")
-  userId    String?  @map("user_id")
-  payload   String
-  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  idHash     String         @id @map("id_hash")
+  userId     String?        @map("user_id")
+  payload    String
+  expiresAt  DateTime       @map("expires_at") @db.Timestamptz(3)
+  issuer     String?
+  generation BigInt?
+  lifecycle  AuthLifecycle? @relation(fields: [issuer, userId], references: [issuer, subject], onDelete: Restrict)
 
   @@index([userId])
+  @@index([issuer, userId], map: "auth_sessions_identity")
   @@index([expiresAt])
   @@map("auth_sessions")
+  @@schema("fmv")
+}
+
+model AuthLifecycle {
+  issuer        String
+  subject       String
+  generation    BigInt               @default(0)
+  deactivatedAt DateTime?            @map("deactivated_at") @db.Timestamptz(3)
+  lastKind      String?              @map("last_kind")
+  createdAt     DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  changedAt     DateTime             @default(now()) @map("changed_at") @db.Timestamptz(3)
+  sessions      AuthSession[]
+  events        AuthLifecycleEvent[]
+
+  @@id([issuer, subject])
+  @@map("auth_lifecycle")
+  @@schema("fmv")
+}
+
+model AuthLifecycleEvent {
+  id         String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  issuer     String
+  subject    String
+  generation BigInt
+  kind       String
+  recordedAt DateTime      @default(now()) @map("recorded_at") @db.Timestamptz(3)
+  lifecycle  AuthLifecycle @relation(fields: [issuer, subject], references: [issuer, subject], onDelete: Restrict)
+
+  @@unique([issuer, subject, generation])
+  @@map("auth_lifecycle_events")
   @@schema("fmv")
 }
 

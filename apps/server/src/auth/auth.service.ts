@@ -19,11 +19,20 @@ import type { SessionTransaction, StoredSession } from './auth.store.js';
 import { AuthProvider } from './supabase.provider.js';
 import type { ProviderSession } from './supabase.provider.js';
 import { createHmac } from 'node:crypto';
+import { validOrder } from './lifecycle.js';
 
 type FlowKind = 'signup' | 'recover' | 'google';
-type Flow = { kind: FlowKind; verifier: string; state: string; email?: string };
+type Flow = {
+  kind: FlowKind;
+  verifier: string;
+  state: string;
+  email?: string;
+  attemptOrder?: string;
+};
 type LoginSession = {
-  kind: 'account' | 'recovery';
+  kind: 'account' | 'recovery' | 'reactivation';
+  generation: string;
+  attemptOrder: string;
   provider: ProviderSession;
   until: number;
   idleUntil: number;
@@ -71,6 +80,8 @@ export class AuthService implements OnModuleDestroy {
     return {
       idHash,
       userId: 'provider' in payload ? payload.provider.user.id : null,
+      issuer: 'provider' in payload ? config.providerUrl : null,
+      generation: 'provider' in payload ? payload.generation : null,
       payload: seal(payload, config.encryptionKey, idHash),
       expiresAt: new Date(expiresAt),
     };
@@ -96,23 +107,58 @@ export class AuthService implements OnModuleDestroy {
   }
   async login(email: string, password: string, previous?: string) {
     const { provider, store } = this.ready();
+    const attemptOrder = await store.order();
     const session = await provider.login(email, password);
     await this.discard(previous);
-    const id = opaque();
-    const now = Date.now();
-    await store.insert(
-      this.record(
-        id,
-        {
-          kind: 'account',
-          provider: session,
-          until: now + ABSOLUTE,
-          idleUntil: now + IDLE,
-        },
-        now + ABSOLUTE,
-      ),
+    return this.issue(session, attemptOrder, false);
+  }
+  private async issue(
+    provider: ProviderSession,
+    attemptOrder: string,
+    recovery: boolean,
+  ) {
+    const { config, store } = this.ready();
+    if (!validOrder(attemptOrder)) throw new UnauthorizedException();
+    return store.identity(
+      config.providerUrl,
+      provider.user.id,
+      async (state, tx) => {
+        if (
+          BigInt(attemptOrder) <= BigInt(state.generation) &&
+          !(attemptOrder === '0' && state.generation === '0')
+        )
+          throw new UnauthorizedException();
+        const id = opaque(),
+          now = Date.now();
+        const kind = recovery
+          ? 'recovery'
+          : state.deactivatedAt
+            ? 'reactivation'
+            : 'account';
+        const until =
+          now +
+          (kind === 'recovery'
+            ? 10 * 60_000
+            : kind === 'reactivation'
+              ? 5 * 60_000
+              : ABSOLUTE);
+        await tx.put(
+          this.record(
+            id,
+            {
+              kind,
+              provider,
+              generation: state.generation,
+              attemptOrder,
+              until,
+              idleUntil: Math.min(until, now + IDLE),
+            },
+            until,
+          ),
+        );
+        return id;
+      },
     );
-    return id;
   }
   async begin(
     kind: FlowKind,
@@ -127,6 +173,7 @@ export class AuthService implements OnModuleDestroy {
       kind,
       verifier: opaque(),
       state: opaque(),
+      attemptOrder: await store.order(),
       ...(email ? { email } : {}),
     };
     await store.insert(this.record(id, flow, Date.now() + FLOW));
@@ -234,27 +281,13 @@ export class AuthService implements OnModuleDestroy {
     if (flow.email && session.user.email.toLowerCase() !== flow.email)
       throw new UnauthorizedException();
     await this.discard(previous);
-    const next = opaque();
-    const now = Date.now();
     const recovery = flow.kind === 'recover';
-    const until = now + (recovery ? 10 * 60_000 : ABSOLUTE);
-    await store.insert(
-      this.record(
-        next,
-        {
-          kind: recovery ? 'recovery' : 'account',
-          provider: session,
-          until,
-          idleUntil: now + IDLE,
-        },
-        until,
-      ),
-    );
+    const next = await this.issue(session, flow.attemptOrder ?? '0', recovery);
     return { id: next, recovery };
   }
   private async session<T>(
     id: string | undefined,
-    kind: LoginSession['kind'],
+    kind: LoginSession['kind'] | readonly LoginSession['kind'][],
     work: (
       session: LoginSession,
       tx: SessionTransaction,
@@ -278,7 +311,24 @@ export class AuthService implements OnModuleDestroy {
           await tx.remove(record.idHash);
           return { error: new UnauthorizedException() };
         }
-        if (session.kind !== kind) return { error: new ForbiddenException() };
+        const kinds = Array.isArray(kind) ? kind : [kind];
+        if (!kinds.includes(session.kind))
+          return { error: new ForbiddenException() };
+        const state = tx.lifecycle;
+        if (
+          !state ||
+          record.issuer !== config.providerUrl ||
+          record.userId !== session.provider?.user?.id ||
+          record.generation !== session.generation ||
+          !validOrder(session.generation) ||
+          !validOrder(session.attemptOrder) ||
+          state.generation !== session.generation ||
+          (session.kind === 'account' && state.deactivatedAt) ||
+          (session.kind === 'reactivation' && !state.deactivatedAt)
+        ) {
+          await tx.remove(record.idHash);
+          return { error: new UnauthorizedException() };
+        }
         if (
           record.expiresAt.getTime() <= Date.now() ||
           session.until <= Date.now() ||
@@ -317,15 +367,25 @@ export class AuthService implements OnModuleDestroy {
     if (result.error) throw result.error;
     return result.value;
   }
+  private contextId(binding: string, subject: string) {
+    return createHmac('sha256', this.config!.encryptionKey)
+      .update(`ui-context\0${binding}\0${subject}`)
+      .digest('base64url');
+  }
   account(id: string | undefined) {
-    return this.session(id, 'account', async (session, _tx, binding) => ({
-      email: session.provider.user.email,
-      // Non-authorizing UI identity; changes on login/session replacement and
-      // cannot reveal a provider subject, session cookie or reusable token.
-      contextId: createHmac('sha256', this.config!.encryptionKey)
-        .update(`ui-context\0${binding}\0${session.provider.user.id}`)
-        .digest('base64url'),
-    }));
+    return this.session(
+      id,
+      ['account', 'reactivation'],
+      async (session, _tx, binding) => ({
+        email: session.provider.user.email,
+        // Non-authorizing UI identity; changes on login/session replacement and
+        // cannot reveal a provider subject, session cookie or reusable token.
+        contextId: this.contextId(binding, session.provider.user.id),
+        ...(session.kind === 'reactivation'
+          ? { status: 'deactivated' as const }
+          : {}),
+      }),
+    );
   }
   // Internal account linkage uses the provider's stable subject, never email.
   principal(id: string | undefined, activity = false) {
@@ -337,23 +397,130 @@ export class AuthService implements OnModuleDestroy {
       return {
         issuer: this.config!.providerUrl,
         subject: session.provider.user.id,
+        ...(session.generation === '0'
+          ? {}
+          : { authGeneration: session.generation }),
       };
     });
   }
   recovery(id: string | undefined) {
     return this.session(id, 'recovery', async () => true);
   }
-  async reset(id: string | undefined, password: string) {
-    const { provider, store } = this.ready();
-    const session = await this.session(
+  async deactivate(id: string | undefined, contextId: string) {
+    const verified = await this.session(
       id,
-      'recovery',
-      async (current) => current,
+      'account',
+      async (session) => session,
     );
+    const { config, store } = this.ready();
+    await store.identity(
+      config.providerUrl,
+      verified.provider.user.id,
+      async (state, tx) => {
+        if (
+          contextId !== this.contextId(digest(id!), verified.provider.user.id)
+        )
+          throw new ForbiddenException();
+        const row = await tx.read(digest(id!));
+        const current = row
+          ? unseal<LoginSession>(row.payload, config.encryptionKey, row.idHash)
+          : null;
+        if (
+          !row ||
+          row.expiresAt.getTime() <= Date.now() ||
+          !current ||
+          current.kind !== verified.kind ||
+          row.issuer !== config.providerUrl ||
+          row.userId !== verified.provider.user.id ||
+          current.provider.user.id !== verified.provider.user.id ||
+          current.generation !== state.generation ||
+          row.generation !== state.generation ||
+          current.until <= Date.now() ||
+          current.idleUntil <= Date.now() ||
+          state.deactivatedAt ||
+          state.generation !== verified.generation
+        )
+          throw new UnauthorizedException();
+        await tx.transition('deactivated');
+      },
+    );
+  }
+  async reactivate(id: string | undefined, contextId: string) {
+    const verified = await this.session(
+      id,
+      'reactivation',
+      async (session) => session,
+    );
+    const { config, store } = this.ready();
+    return store.identity(
+      config.providerUrl,
+      verified.provider.user.id,
+      async (state, tx) => {
+        if (
+          contextId !== this.contextId(digest(id!), verified.provider.user.id)
+        )
+          throw new ForbiddenException();
+        const row = await tx.read(digest(id!));
+        const current = row
+          ? unseal<LoginSession>(row.payload, config.encryptionKey, row.idHash)
+          : null;
+        if (
+          !row ||
+          row.expiresAt.getTime() <= Date.now() ||
+          !current ||
+          current.kind !== verified.kind ||
+          row.issuer !== config.providerUrl ||
+          row.userId !== verified.provider.user.id ||
+          current.provider.user.id !== verified.provider.user.id ||
+          current.generation !== state.generation ||
+          row.generation !== state.generation ||
+          current.until <= Date.now() ||
+          current.idleUntil <= Date.now() ||
+          !state.deactivatedAt ||
+          state.generation !== verified.generation ||
+          !validOrder(current.attemptOrder) ||
+          BigInt(current.attemptOrder) <= BigInt(state.generation)
+        )
+          throw new UnauthorizedException();
+        const next = await tx.transition('reactivated'),
+          nextId = opaque(),
+          now = Date.now();
+        await tx.put(
+          this.record(
+            nextId,
+            {
+              ...current,
+              kind: 'account',
+              generation: next.generation,
+              until: now + ABSOLUTE,
+              idleUntil: now + IDLE,
+            },
+            now + ABSOLUTE,
+          ),
+        );
+        return nextId;
+      },
+    );
+  }
+  async reset(id: string | undefined, password: string) {
+    const { config, provider, store } = this.ready();
+    await this.session(id, 'recovery', async (current) => current);
     // Commit invalidation BEFORE any password change or logout request. If this
     // fails, no provider side effect occurs; if the provider times out afterwards,
     // all prior app cookies and this recovery have already been invalidated.
-    if (!(await store.takeUser(digest(id!)))) throw new UnauthorizedException();
+    const consumed = await store.takeUser(digest(id!));
+    if (!consumed) throw new UnauthorizedException();
+    const session = unseal<LoginSession>(
+      consumed.payload,
+      config.encryptionKey,
+      consumed.idHash,
+    );
+    if (
+      session.kind !== 'recovery' ||
+      session.until <= Date.now() ||
+      session.idleUntil <= Date.now()
+    )
+      throw new UnauthorizedException();
     await provider.password(session.provider.access_token, password);
     try {
       await provider.logout(session.provider.access_token, true);
