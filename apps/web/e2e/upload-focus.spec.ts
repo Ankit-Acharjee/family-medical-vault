@@ -54,7 +54,7 @@ async function setup(page: Page) {
   await expect(page.getByLabel(/Choose files/)).toBeEnabled();
   return {
     uploads,
-    async focusRefresh(next = patients, code = 200) {
+    async focusRefresh(next = patients, code = 200, assertNoUploads = true) {
       const bounds = await page.getByRole('dialog').boundingBox();
       patients = next;
       status = code;
@@ -77,7 +77,7 @@ async function setup(page: Page) {
         page.getByRole('button', { name: 'Upload selected files' }),
       ).toBeDisabled();
       expect(await page.getByRole('dialog').boundingBox()).toEqual(bounds);
-      expect(uploads).toEqual([]);
+      if (assertNoUploads) expect(uploads).toEqual([]);
     },
     release() {
       gate = undefined;
@@ -133,6 +133,141 @@ test('real App preserves upload queue across picker focus revalidation', async (
     'PUT /api/patients/a/uploads/u/content',
     'POST /api/patients/a/uploads/u/finalize',
   ]);
+});
+
+test('focus revalidation resets an interrupted upload for explicit idempotent retry', async ({
+  page,
+}) => {
+  const fixture = await setup(page);
+  const posts: { title: string; idempotencyKey: string }[] = [];
+  const finalized: string[] = [];
+  let holdSecondContent = true;
+  let releaseSecondContent: (() => void) | undefined;
+  let markSecondContentStarted: (() => void) | undefined;
+  const secondContentGate = new Promise<void>((resolve) => {
+    releaseSecondContent = resolve;
+  });
+  const secondContentStarted = new Promise<void>((resolve) => {
+    markSecondContentStarted = resolve;
+  });
+
+  await page.route('**/api/patients/a/uploads**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('/uploads') && request.method() === 'POST') {
+      const body = request.postDataJSON() as {
+        title: string;
+        idempotencyKey: string;
+      };
+      posts.push(body);
+      return route.fulfill({
+        json: {
+          uploadId: body.title,
+          documentId: body.title,
+          state: 'pending',
+        },
+      });
+    }
+    if (path.endsWith('/content')) {
+      const uploadId = decodeURIComponent(path.split('/').at(-2) ?? '');
+      if (uploadId === 'focus-second.pdf' && holdSecondContent) {
+        markSecondContentStarted?.();
+        await secondContentGate;
+        holdSecondContent = false;
+        try {
+          await route.fulfill({
+            json: {
+              uploadId,
+              documentId: uploadId,
+              state: 'pending',
+            },
+          });
+        } catch {
+          // Focus revalidation may abort this request before the late response.
+        }
+        return;
+      }
+      return route.fulfill({
+        json: {
+          uploadId,
+          documentId: uploadId,
+          state: 'pending',
+        },
+      });
+    }
+    if (path.endsWith('/finalize')) {
+      const uploadId = decodeURIComponent(path.split('/').at(-2) ?? '');
+      finalized.push(uploadId);
+      return route.fulfill({
+        json: {
+          uploadId,
+          documentId: uploadId,
+          state: 'ready',
+        },
+      });
+    }
+    return route.fulfill({ status: 404 });
+  });
+
+  await page.getByLabel(/Choose files/).setInputFiles(
+    ['focus-first.pdf', 'focus-second.pdf'].map((name) => ({
+      name,
+      mimeType: 'application/pdf',
+      buffer: Buffer.from('%PDF-1.4 synthetic focus interruption fixture'),
+    })),
+  );
+  await page.getByRole('button', { name: 'Upload selected files' }).click();
+  await secondContentStarted;
+  await expect(
+    page.getByRole('listitem').filter({ hasText: 'focus-first.pdf:' }),
+  ).toContainText('Stored');
+  await expect(
+    page.getByRole('listitem').filter({ hasText: 'focus-second.pdf:' }),
+  ).toContainText('Uploading');
+  expect(posts.map(({ title }) => title)).toEqual([
+    'focus-first.pdf',
+    'focus-second.pdf',
+  ]);
+  expect(finalized).toEqual(['focus-first.pdf']);
+
+  await fixture.focusRefresh([a], 200, false);
+  fixture.release();
+  await expect(page.locator('.document-upload')).toHaveAttribute(
+    'aria-busy',
+    'false',
+  );
+  await expect(
+    page.getByRole('listitem').filter({ hasText: 'focus-first.pdf:' }),
+  ).toContainText('Stored');
+  await expect(
+    page.getByRole('listitem').filter({ hasText: 'focus-second.pdf:' }),
+  ).toContainText('Waiting');
+
+  releaseSecondContent?.();
+  await expect(
+    page.getByRole('listitem').filter({ hasText: 'focus-second.pdf:' }),
+  ).toContainText('Waiting');
+  expect(posts.map(({ title }) => title)).toEqual([
+    'focus-first.pdf',
+    'focus-second.pdf',
+  ]);
+  expect(finalized).toEqual(['focus-first.pdf']);
+
+  await page.getByRole('button', { name: 'Upload selected files' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(
+    page.getByText('Documents stored successfully.', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Upload', exact: true }),
+  ).toBeFocused();
+  expect(posts.map(({ title }) => title)).toEqual([
+    'focus-first.pdf',
+    'focus-second.pdf',
+    'focus-second.pdf',
+  ]);
+  expect(posts[2]?.idempotencyKey).toBe(posts[1]?.idempotencyKey);
+  expect(finalized).toEqual(['focus-first.pdf', 'focus-second.pdf']);
 });
 test('picker change reaches its original input when focus arrives first', async ({
   page,
@@ -219,6 +354,131 @@ test('partial batch stays open and retries only the failed file before closing',
     '/api/patients/a/uploads/retry.pdf/finalize',
   ]);
 });
+
+for (const dismissal of ['Close dialog', 'Escape'] as const)
+  test(`${dismissal} cancels a pending batch and its late response cannot dismiss a reopened Upload dialog`, async ({
+    page,
+  }) => {
+    await setup(page);
+    const requests: string[] = [],
+      intakes: string[] = [];
+    let markStarted!: () => void,
+      release!: () => void,
+      markReleased!: () => void;
+    let contentAborted = false;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const released = new Promise<void>((resolve) => {
+      markReleased = resolve;
+    });
+    page.on('requestfailed', (request) => {
+      if (
+        new URL(request.url()).pathname ===
+        '/api/patients/a/uploads/held-upload/content'
+      )
+        contentAborted = true;
+    });
+    await page.route('**/api/patients/a/uploads**', async (route) => {
+      const request = route.request(),
+        path = new URL(request.url()).pathname;
+      requests.push(`${request.method()} ${path}`);
+      if (path.endsWith('/uploads')) {
+        intakes.push(request.postDataJSON().title as string);
+        return route.fulfill({
+          json: {
+            uploadId: 'held-upload',
+            documentId: 'held-document',
+            state: 'pending',
+          },
+        });
+      }
+      if (path.endsWith('/content')) {
+        markStarted();
+        await gate;
+        try {
+          await route.fulfill({
+            json: {
+              uploadId: 'held-upload',
+              documentId: 'held-document',
+              state: 'pending',
+            },
+          });
+        } catch {
+          // Closing the upload may already have aborted this synthetic response.
+        } finally {
+          markReleased();
+        }
+        return;
+      }
+      return route.fulfill({
+        json: {
+          uploadId: 'held-upload',
+          documentId: 'held-document',
+          state: 'ready',
+        },
+      });
+    });
+    try {
+      await page.getByLabel(/Choose files/).setInputFiles(
+        ['synthetic-first.pdf', 'synthetic-second.pdf'].map((name) => ({
+          name,
+          mimeType: 'application/pdf',
+          buffer: Buffer.from('%PDF-1.4 synthetic cancellation fixture'),
+        })),
+      );
+      await page
+        .getByRole('button', { name: 'Upload selected files', exact: true })
+        .click();
+      await started;
+      if (dismissal === 'Escape') await page.keyboard.press('Escape');
+      else
+        await page
+          .getByRole('dialog')
+          .getByRole('button', { name: 'Close dialog', exact: true })
+          .click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(
+        page.getByRole('button', { name: 'Upload', exact: true }),
+      ).toBeFocused();
+      await page.getByRole('button', { name: 'Upload', exact: true }).click();
+      await expect(page.getByLabel(/Choose files/)).toBeEnabled();
+      const reopened = await page.getByRole('dialog').elementHandle();
+      release();
+      await released;
+      await expect.poll(() => contentAborted).toBe(true);
+      await expect(page.getByRole('dialog')).toBeVisible();
+      expect(await reopened!.evaluate((element) => element.isConnected)).toBe(
+        true,
+      );
+      await expect(
+        page.getByText('synthetic-first.pdf:', { exact: true }),
+      ).toHaveCount(0);
+      await expect(
+        page.getByText('synthetic-second.pdf:', { exact: true }),
+      ).toHaveCount(0);
+      await expect(
+        page.getByRole('button', {
+          name: 'Upload selected files',
+          exact: true,
+        }),
+      ).toBeDisabled();
+      await expect(
+        page.getByText('Documents stored successfully.', { exact: true }),
+      ).toHaveCount(0);
+      expect(intakes).toEqual(['synthetic-first.pdf']);
+      expect(requests).toEqual([
+        'POST /api/patients/a/uploads',
+        'PUT /api/patients/a/uploads/held-upload/content',
+      ]);
+    } finally {
+      release();
+    }
+  });
+
 for (const outcome of ['revoked', 'failed'] as const) {
   test(`real App clears upload queue after ${outcome} refresh`, async ({
     page,

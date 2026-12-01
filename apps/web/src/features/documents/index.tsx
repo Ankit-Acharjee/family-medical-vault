@@ -1440,6 +1440,9 @@ export function DocumentUploadForm({
   if (selectedPatient) retainedPatient.current = selectedPatient;
   const formPatient =
     selectedPatient ?? (patientsLoading ? retainedPatient.current : null);
+  // start() replaces the availability controller. Dismissal must cancel the
+  // currently owned request, not only the effect's earlier availability read.
+  useEffect(() => () => controller.current?.abort(), []);
   useEffect(() => {
     controller.current?.abort();
     inProgress.current = false;
@@ -1447,7 +1450,11 @@ export function DocumentUploadForm({
     setCheckingStorage(true);
     // Advisory warnings expire on revalidation; preserve the actual file queue.
     setItems((previous) =>
-      previous.map((item) => ({ ...item, potentialDuplicate: false })),
+      previous.map((item) => ({
+        ...item,
+        state: item.state === 'uploading' ? 'waiting' : item.state,
+        potentialDuplicate: false,
+      })),
     );
     // A native file picker can trigger focus revalidation. Keep its queue in
     // memory and preserve layout; disable actions until access is confirmed.
