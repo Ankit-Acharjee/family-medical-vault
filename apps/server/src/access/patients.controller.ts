@@ -33,6 +33,16 @@ export class PatientsController {
     );
     return this.managed.create(principal, body);
   }
+  @Post('managed/matches') @HttpCode(200) async managedMatches(
+    @Req() request: Request,
+    @Body() body: unknown,
+  ) {
+    const principal = await this.auth.principal(
+      cookie(request, cookieName(this.auth.config!.secure, 'session')),
+      true,
+    );
+    return this.managed.matches(principal, body);
+  }
   @Get()
   async list(@Req() request: Request) {
     const principal = await this.auth.principal(

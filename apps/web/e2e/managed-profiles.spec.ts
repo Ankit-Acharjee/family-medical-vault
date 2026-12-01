@@ -47,11 +47,26 @@ async function setup(page: Page) {
             : []),
         ],
       });
+    if (path === '/api/patients/managed/matches') {
+      const body = req.postDataJSON();
+      if (mode === 'denied') return json({}, 404);
+      if (mode === 'matches-failed') return json({}, 503);
+      return json({
+        displayName: body.displayName,
+        candidates:
+          mode === 'matches'
+            ? [{ id: personal, displayName: body.displayName }]
+            : [],
+        limited: false,
+        reviewSha256: 'a'.repeat(64),
+      });
+    }
     if (path === '/api/patients/managed') {
       const body = req.postDataJSON();
       writes.push(body);
       expect(req.headers()['x-csrf-token']).toBe('c'.repeat(43));
       if (mode === 'denied') return json({}, 404);
+      if (mode === 'stale') return json({}, 409);
       const wasCreated = created;
       created = true;
       if (mode === 'uncertain') {
@@ -90,6 +105,14 @@ async function edit(page: Page) {
   await dialog(page)
     .getByLabel('Patient display name')
     .fill('SYNTHETIC managed');
+  await dialog(page)
+    .getByRole('button', { name: 'Check possible matches', exact: true })
+    .click();
+  await expect(
+    dialog(page)
+      .getByRole('status')
+      .filter({ hasText: /matching/ }),
+  ).toBeVisible();
 }
 test('managed creation requires explicit caregiver confirmation and leaves patient selection explicit', async ({
   page,
@@ -181,6 +204,14 @@ test('access rechecks retain managed name draft and reset consent; denial clears
     'SYNTHETIC managed',
   );
   await expect(dialog(page).getByRole('checkbox')).not.toBeChecked();
+  await dialog(page)
+    .getByRole('button', { name: 'Check possible matches', exact: true })
+    .click();
+  await expect(
+    dialog(page)
+      .getByRole('status')
+      .filter({ hasText: /matching/ }),
+  ).toBeVisible();
   f.mode('denied');
   await dialog(page).getByRole('checkbox').check();
   await dialog(page)
@@ -188,4 +219,161 @@ test('access rechecks retain managed name draft and reset consent; denial clears
     .click();
   await expect(dialog(page).getByRole('alert')).toContainText('unavailable');
   await expect(dialog(page).getByLabel('Patient display name')).toHaveCount(0);
+});
+
+test('matching names require acknowledgement but allow a distinct person', async ({
+  page,
+}, info) => {
+  const f = await setup(page);
+  f.mode('matches');
+  await edit(page);
+  const d = dialog(page),
+    create = d.getByRole('button', {
+      name: 'Create managed profile',
+      exact: true,
+    });
+  await d.getByRole('checkbox').last().check();
+  await expect(create).toBeDisabled();
+  await d
+    .getByLabel(
+      'I have reviewed the possible matches and intend to create a separate profile.',
+    )
+    .check();
+  await expect(create).toBeEnabled();
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((t) => {
+      document.documentElement.dataset.theme = t;
+      document.documentElement.classList.toggle('dark', t === 'dark');
+    }, theme);
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    await page.screenshot({
+      path: `../../.local/screenshots/duplicate-${info.project.name}-${theme}.png`,
+    });
+  }
+  await create.click();
+  await expect(d.getByText(/Managed profile created\./)).toBeVisible();
+  expect(f.writes[0]).toMatchObject({ duplicateReviewSha256: 'a'.repeat(64) });
+});
+test('renaming or access revalidation resets the possible-match acknowledgement', async ({
+  page,
+}) => {
+  const f = await setup(page);
+  f.mode('matches');
+  await edit(page);
+  const d = dialog(page);
+  await d
+    .getByLabel(
+      'I have reviewed the possible matches and intend to create a separate profile.',
+    )
+    .check();
+  await d.getByLabel('Patient display name').fill('SYNTHETIC different');
+  await expect(
+    d.getByText('Possible matching display names', { exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    d.getByRole('button', { name: 'Create managed profile', exact: true }),
+  ).toBeDisabled();
+  await d
+    .getByRole('button', { name: 'Check possible matches', exact: true })
+    .click();
+  await d
+    .getByLabel(
+      'I have reviewed the possible matches and intend to create a separate profile.',
+    )
+    .check();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(d.getByLabel('Patient display name')).toHaveValue(
+    'SYNTHETIC different',
+  );
+  await expect(
+    d.getByText('Possible matching display names', { exact: true }),
+  ).toHaveCount(0);
+});
+test('failed matching is recoverable and stale creation requests require a fresh review', async ({
+  page,
+}) => {
+  const f = await setup(page);
+  await edit(page);
+  const d = dialog(page);
+  f.mode('matches-failed');
+  await d
+    .getByRole('button', { name: 'Check possible matches', exact: true })
+    .click();
+  await expect(
+    d.getByText(/Possible matches could not be checked/),
+  ).toBeVisible();
+  await expect(
+    d.getByRole('button', { name: 'Create managed profile', exact: true }),
+  ).toBeDisabled();
+  f.mode('ok');
+  await d
+    .getByRole('button', { name: 'Check possible matches', exact: true })
+    .click();
+  await expect(
+    d.getByRole('status').filter({ hasText: /No matching names/ }),
+  ).toBeVisible();
+  await d.getByRole('checkbox').check();
+  f.mode('stale');
+  await d
+    .getByRole('button', { name: 'Create managed profile', exact: true })
+    .click();
+  await expect(d.getByText(/Check possible matches again/)).toBeVisible();
+  await expect(
+    d.getByRole('button', { name: 'Create managed profile', exact: true }),
+  ).toBeDisabled();
+  await expect(d.getByLabel('Patient display name')).toHaveValue(
+    'SYNTHETIC managed',
+  );
+});
+
+test('fresh access revalidation recovers from denied matching instead of hiding creation forever', async ({
+  page,
+}) => {
+  const f = await setup(page);
+  await edit(page);
+  const d = dialog(page);
+  f.mode('denied');
+  await d
+    .getByRole('button', { name: 'Check possible matches', exact: true })
+    .click();
+  await expect(d.getByRole('alert')).toContainText('unavailable');
+  await expect(d.getByLabel('Patient display name')).toHaveCount(0);
+  f.mode('ok');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(d.getByLabel('Patient display name')).toBeVisible();
+  await expect(d.getByLabel('Patient display name')).toHaveValue('');
+  await expect(d.getByRole('alert')).toHaveCount(0);
+});
+test('focus during a delayed name check preserves draft and releases the pending state', async ({
+  page,
+}) => {
+  await setup(page);
+  await edit(page);
+  const d = dialog(page);
+  let release!: () => void,
+    started = false;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/api/patients/managed/matches', async (route) => {
+    started = true;
+    await held;
+    await route.fallback();
+  });
+  await d
+    .getByRole('button', { name: 'Check possible matches', exact: true })
+    .click();
+  await expect.poll(() => started).toBe(true);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(d.getByLabel('Patient display name')).toBeEnabled();
+  await expect(d.getByLabel('Patient display name')).toHaveValue(
+    'SYNTHETIC managed',
+  );
+  release();
+  await d
+    .getByRole('button', { name: 'Check possible matches', exact: true })
+    .click();
+  await expect(
+    d.getByRole('status').filter({ hasText: /No matching names/ }),
+  ).toBeVisible();
 });

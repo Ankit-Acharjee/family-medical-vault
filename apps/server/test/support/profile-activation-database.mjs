@@ -23,12 +23,16 @@ export async function verifyProfileActivation(runtimeUrl, owner) {
       status = (n) => (e) => e.getStatus?.() === n;
     await people.create(principal, 'SYNTHETIC creator');
     await people.create(delegate, 'SYNTHETIC delegate');
-    const make = () =>
-        managed.create(principal, {
+    const make = async () => {
+        const displayName = 'SYNTHETIC managed activation';
+        const review = await managed.matches(principal, { displayName });
+        return managed.create(principal, {
           requestId: randomUUID(),
-          displayName: 'SYNTHETIC managed activation',
+          displayName,
           confirmed: true,
-        }),
+          duplicateReviewSha256: review.reviewSha256,
+        });
+      },
       issue = (p) =>
         service.issue(principal, p, {
           requestId: randomUUID(),

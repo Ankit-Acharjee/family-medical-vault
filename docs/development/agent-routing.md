@@ -1,6 +1,6 @@
 # Mixed agent routing — 30 November 2026
 
-User adds Antigravity CLI to the existing Codex/OpenCode pool. This is workflow tooling, not an application dependency or hosted service. The routing plan is approved; AUTH-07 implementation has resumed. A bounded Flash High UX review has completed; other model roles remain provisional.
+User adds Antigravity CLI to the existing Codex/OpenCode pool. This is workflow tooling, not an application dependency or hosted service. The routing plan is approved; AUTH-07 implementation has resumed. Bounded Flash High and Hydrogen reviews plus a Hydrogen Medium presentation implementation have completed; broader model roles remain provisional.
 
 ## Verified availability, not benchmarked capability
 
@@ -44,3 +44,10 @@ References: [CLI reference](https://antigravity.google/docs/cli/reference/), [sa
 ## First bounded trial
 
 On 30 November, `gemini-3.8-flash-high` completed a sanitized, text-only account-lifecycle UX acceptance review. A macOS process sandbox denied repository and unrelated credential-directory access; a denial probe passed before invocation. CLI file access outside its isolated temporary workspace was disabled; command/write/web/MCP tools and credit overage were disabled. No repository source, credentials or records were supplied. Useful findings covered focus, double submission, uncertain outcomes, stale responses and narrow-width controls. Supervisor retained canonical touch-target requirements over the worker’s suggested48px. This establishes one review completion, not implementation/vision performance or measured savings.
+
+
+## Verified follow-through — 1 December 2026
+
+AGY `gemini-4-hydrogen-medium` completed a sanitized QR-component review and then implemented the standalone `ManagedDuplicateWarning.tsx` presentation component from frozen synthetic props. `gemini-4-hydrogen-high` independently reviewed the managed form lifecycle; supervisor accepted three lifecycle findings, rejected one finding contradicted by the shared Button default, and validated corrections with browser checks. Supervisor retains contracts, authorization, migrations, API/database tests and Git integration. This is evidence of bounded implementation/review, not a blanket capability benchmark.
+
+The updated local CLI rejected the previously listed `gemini-3.8-flash-high` identifier before inference and listed Hydrogen variants instead. Do not assume the30November catalog is still current or repeatedly retry that stale identifier. Medium/High actually returned results; other listed models require rediscovery before use. OS repository-read denial was verified, outside-workspace access and command/write/web/MCP tools denied, paid credits disabled, no records/credentials/history supplied. Worker results do not expose trustworthy token/quota accounting; do not infer usage or savings from the client's100% quota display.

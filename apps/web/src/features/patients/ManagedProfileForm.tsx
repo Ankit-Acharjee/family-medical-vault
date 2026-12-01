@@ -3,12 +3,17 @@ import { UserPlus } from 'lucide-react';
 import {
   isCreateManagedProfile,
   isCreatedManagedProfile,
+  isManagedProfileMatches,
 } from '@fmv/contracts';
-import type { CreateManagedProfile } from '@fmv/contracts';
+import type {
+  CreateManagedProfile,
+  ManagedProfileMatches,
+} from '@fmv/contracts';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { ManualApiError } from '../manual-readings/api';
 import { sharingJson } from '../sharing/api';
+import { ManagedDuplicateWarning } from './ManagedDuplicateWarning';
 export function ManagedProfileForm({
   enabled,
   onCreated,
@@ -20,10 +25,12 @@ export function ManagedProfileForm({
     [name, setName] = useState(''),
     [confirmed, setConfirmed] = useState(false),
     [notice, setNotice] = useState(''),
-    [phase, setPhase] = useState<'idle' | 'pending' | 'uncertain' | 'denied'>(
-      'idle',
-    ),
+    [phase, setPhase] = useState<
+      'idle' | 'checking' | 'pending' | 'uncertain' | 'denied'
+    >('idle'),
     id = useId();
+  const [review, setReview] = useState<ManagedProfileMatches | null>(null);
+  const [acknowledged, setAcknowledged] = useState(false);
   const request = useRef<AbortController | null>(null),
     operation = useRef<CreateManagedProfile | null>(null),
     allowed = useRef(enabled),
@@ -32,20 +39,99 @@ export function ManagedProfileForm({
   useEffect(() => {
     if (!enabled) {
       setConfirmed(false);
-      if (busy.current) {
-        request.current?.abort();
-        busy.current = false;
-        setPhase('uncertain');
-      }
+      setReview(null);
+      setAcknowledged(false);
+      const pending = request.current;
+      request.current = null;
+      pending?.abort();
+      busy.current = false;
+      setPhase(operation.current ? 'uncertain' : 'idle');
+      const uncertain = !!operation.current;
+      setNotice((current) =>
+        uncertain
+          ? 'Creation may have completed. Retry the same request to avoid creating a duplicate.'
+          : current === 'Profile creation is unavailable for this session.'
+            ? ''
+            : current,
+      );
     }
   }, [enabled]);
-  useEffect(() => () => request.current?.abort(), []);
+  useEffect(
+    () => () => {
+      request.current?.abort();
+      request.current = null;
+      busy.current = false;
+    },
+    [],
+  );
+  async function checkMatches() {
+    if (!allowed.current || busy.current || operation.current) return;
+    const displayName = name.trim();
+    if (
+      !isCreateManagedProfile({
+        requestId: '11111111-1111-4111-8111-111111111111',
+        displayName,
+        confirmed: true,
+      })
+    ) {
+      setNotice('Enter a name of 1–100 characters without control characters.');
+      return;
+    }
+    const abort = new AbortController();
+    request.current = abort;
+    busy.current = true;
+    setPhase('checking');
+    setReview(null);
+    setAcknowledged(false);
+    setNotice('');
+    const timer = window.setTimeout(() => abort.abort(), 15000);
+    try {
+      const value = await sharingJson(
+        '/api/patients/managed/matches',
+        { displayName },
+        abort.signal,
+      );
+      abort.signal.throwIfAborted();
+      if (!allowed.current || request.current !== abort) return;
+      if (!isManagedProfileMatches(value) || value.displayName !== displayName)
+        throw Error();
+      setReview(value);
+      setPhase('idle');
+    } catch (e) {
+      if (!allowed.current || request.current !== abort) return;
+      if (e instanceof ManualApiError && [401, 403, 404].includes(e.status)) {
+        setName('');
+        setConfirmed(false);
+        setPhase('denied');
+        setNotice('Profile creation is unavailable for this session.');
+      } else {
+        setPhase('idle');
+        setNotice(
+          'Possible matches could not be checked. Try the check again; no profile was created.',
+        );
+      }
+    } finally {
+      window.clearTimeout(timer);
+      if (request.current === abort) {
+        request.current = null;
+        busy.current = false;
+      }
+    }
+  }
   async function create() {
     if (!allowed.current || busy.current || !confirmed) return;
+    if (
+      !operation.current &&
+      (!review ||
+        review.displayName !== name.trim() ||
+        (review.candidates.length > 0 && !acknowledged))
+    )
+      return;
     const body = operation.current ?? {
       requestId: crypto.randomUUID(),
       displayName: name.trim(),
       confirmed: true,
+      duplicateReviewSha256: review!.reviewSha256,
     };
     if (!isCreateManagedProfile(body)) {
       setNotice('Enter a name of 1–100 characters without control characters.');
@@ -72,6 +158,8 @@ export function ManagedProfileForm({
       )
         throw Error();
       operation.current = null;
+      setReview(null);
+      setAcknowledged(false);
       setPhase('idle');
       setName('');
       setConfirmed(false);
@@ -81,8 +169,10 @@ export function ManagedProfileForm({
       );
       onCreated();
     } catch (e) {
-      if (request.current !== abort) return;
+      if (!allowed.current || request.current !== abort) return;
       if (e instanceof ManualApiError && [401, 403, 404].includes(e.status)) {
+        setReview(null);
+        setAcknowledged(false);
         operation.current = null;
         setName('');
         setConfirmed(false);
@@ -93,11 +183,13 @@ export function ManagedProfileForm({
         setPhase('idle');
         setNotice('Check the name and confirmation before trying again.');
       } else if (e instanceof ManualApiError && e.status === 409) {
+        setReview(null);
+        setAcknowledged(false);
         operation.current = null;
         setPhase('idle');
         setConfirmed(false);
         setNotice(
-          'This request conflicts with an earlier creation. Review the profile list before starting again.',
+          'The profile list or earlier request changed. Check possible matches again before starting a new creation.',
         );
       } else {
         setPhase('uncertain');
@@ -113,7 +205,8 @@ export function ManagedProfileForm({
       }
     }
   }
-  const locked = phase === 'pending' || phase === 'uncertain';
+  const locked =
+    phase === 'pending' || phase === 'uncertain' || phase === 'checking';
   return (
     <div className="my-3 space-y-3 rounded-xl border border-border bg-muted/30 p-3">
       {notice && (
@@ -158,18 +251,46 @@ export function ManagedProfileForm({
             onChange={(e) => {
               setName(e.target.value);
               setConfirmed(false);
+              setReview(null);
+              setAcknowledged(false);
             }}
           />
           <p className="text-xs text-muted-foreground">
             Names do not establish identity. Equal names may belong to different
             people; profiles are never merged automatically.
           </p>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={locked || !name.trim()}
+            onClick={() => void checkMatches()}
+          >
+            {phase === 'checking'
+              ? 'Checking possible matches…'
+              : 'Check possible matches'}
+          </Button>
+          {review && (
+            <>
+              <p role="status" className="text-sm text-muted-foreground">
+                {review.candidates.length
+                  ? 'Possible matching display names found.'
+                  : 'No matching names found among profiles you can currently view. This does not prove a unique identity.'}
+              </p>
+              <ManagedDuplicateWarning
+                candidates={review.candidates}
+                limited={review.limited}
+                acknowledged={acknowledged}
+                disabled={locked}
+                onAcknowledgedChange={setAcknowledged}
+              />
+            </>
+          )}
           <label className="flex min-h-11 items-start gap-3 text-sm">
             <input
               type="checkbox"
               className="mt-1 size-5 shrink-0 accent-primary"
               checked={confirmed}
-              disabled={phase === 'pending'}
+              disabled={phase === 'pending' || phase === 'checking'}
               onChange={(e) => setConfirmed(e.target.checked)}
             />
             I intend to create a separate managed Person with explicit caregiver
@@ -179,7 +300,14 @@ export function ManagedProfileForm({
           <div className="flex flex-wrap gap-2">
             <Button
               type="submit"
-              disabled={!confirmed || !name.trim() || phase === 'pending'}
+              disabled={
+                !confirmed ||
+                !name.trim() ||
+                phase === 'pending' ||
+                phase === 'checking' ||
+                (!operation.current &&
+                  (!review || (review.candidates.length > 0 && !acknowledged)))
+              }
             >
               {phase === 'pending'
                 ? 'Creating managed profile…'
@@ -188,6 +316,7 @@ export function ManagedProfileForm({
                   : 'Create managed profile'}
             </Button>
             <Button
+              type="button"
               variant="outline"
               disabled={locked}
               onClick={() => {
@@ -195,6 +324,8 @@ export function ManagedProfileForm({
                 setName('');
                 setConfirmed(false);
                 setNotice('');
+                setReview(null);
+                setAcknowledged(false);
                 operation.current = null;
               }}
             >

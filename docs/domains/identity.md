@@ -50,3 +50,8 @@ A verified user with an existing personal Person may create a private managed Pe
 ## Approved initial activation authority and identity safeguards — 19 November 2026
 
 Only the original managed-profile creator, while retaining current patient-wide View and Manage, may initially issue, approve or revoke activation links. Other delegates' Manage grants do not transfer Person ownership. A verified authenticated claimant must claim the expiring single-use activation link; possession alone grants no ownership or record access. Require distinct explicit issuer approval of that claimant before ownership changes. Claimants already owning a personal Person are deferred for identity review, without automatic merging, moving originals or replacing Person IDs. Activation preserves the managed Person and its records; the creator remains a caregiver under current explicit grants afterward.
+
+
+## Approved initial private duplicate warning — 1 December 2026
+
+Managed-profile creation may warn about matching normalized display names only among profiles the creator already has current patient-wide View permission to see. The warning does not establish the same identity and must still allow a separate Person with the same name after explicit acknowledgement. Recheck candidates and current access before creation. No global search, DOB collection, automatic merging, ownership changes or record transfers are authorized; existing-account activation reconciliation remains deferred.

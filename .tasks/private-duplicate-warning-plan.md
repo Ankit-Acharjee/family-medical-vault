@@ -1,0 +1,9 @@
+# AUTH-05 limited private warning implementation
+
+Approved1December: same-name warning only among profiles with current patient-wide View; same-name distinct people remain permitted after acknowledgement. No DOB/global directory/merge/owner or record transfer. Preserve existing creation idempotency and activation deferral.
+
+Supervisor owns POST managed/matches preview, fresh current-permission recheck under sorted patient locks, normalized exact names, bounded matching and review digest. Preview returns only already-authorized names/ids, at most20 candidates plus limited marker and digest of complete bounded match set. If safe candidate bound is exceeded fail closed; never silently report no matches. Digest is a UX acknowledgement binding, not an authorization credential. Create accepts optional digest for compatibility; require exact fresh digest when matches exist or one is supplied. Existing replay resolves before matching, does not disclose candidates, and preserves original creation identity. No table/provider/dependency is planned.
+
+Gemini4HydrogenMedium owns only standalone presentational ManagedDuplicateWarning from synthetic frozen props; no network/persistence/auth. Supervisor integrates parent state, uncertain retry, context reset and accessible existing form controls. Native quota-limited reviewers are not retried; use actual available sanitized review with supervisor critical verification.
+
+Verification: strict contracts, positive/negative HTTP CSRF/session, real DB denied/expired/revoked/scoped candidates, stale acknowledgement/concurrent creation/idempotency, same-name coexistence and bounded failure; browser both-theme/narrow/keyboard/timeout/revalidation/retry; existing creation/activation regressions. Serialize native/browser/heavy builds. Only after gates pass commit/push develop, then next ready scope; no hosted write required for this slice.
