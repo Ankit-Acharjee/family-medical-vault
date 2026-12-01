@@ -47,6 +47,8 @@ UI delivery must cover the complete interaction lifecycle: native picker open/ca
 - After each completed feature passes review and required verification, commit it with the implementation context below, push to `develop`, and proceed to the next task. The user has granted standing approval for this workflow; hosted writes and deployments retain their separate approval requirements.
 
 ## Local resource limits
+
+- User priority update, 1 December 2026: defer optional app 2FA/MFA and its recovery-policy discussion. Focus on required/core feature gaps and a complete real-service end-to-end application journey before proposing additional good-to-have features. Do not describe passing intercepted UI or isolated database tests as hosted E2E completion. Keep infrastructure simple; the existing no-Lambda/no-extra-provider constraint remains.
 - Simplicity override, 24 November 2026: prioritize completing and validating existing application flows over expanding infrastructure. Do not introduce another provider, service or durable store without a concrete requirement and explicit approval. Set aside the proposed Lambda/independent signing deployment; keep recovery gaps documented as release blockers rather than extending this work automatically. Backblaze B2 is the chosen backup destination. Bitwarden is the user's optional personal credential/recovery-key storage, not an application dependency or a requirement for family users; preserve existing recovery copies and credentials.
 - This device has limited resources. Keep routine implementation and checks Docker-free.
 - Start Docker only when necessary for final container/database verification; keep sessions short and stop project containers after verification. Preserve development volumes and credentials.
