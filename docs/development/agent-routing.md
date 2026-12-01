@@ -2,6 +2,21 @@
 
 User adds Antigravity CLI to the existing Codex/OpenCode pool. This is workflow tooling, not an application dependency or hosted service. The routing plan is approved; AUTH-07 implementation has resumed. Bounded Flash High and Hydrogen reviews plus a Hydrogen Medium presentation implementation have completed; broader model roles remain provisional.
 
+## Heavy implementation routing — user update, 1 December 2026
+
+Use AGY for substantial implementation, not only small components or reviews. Assign a complete coherent non-security feature slice—its screens/components, hooks, ordinary domain logic and tests—with frozen interfaces and a vetted minimal source export. “Bounded” means clear ownership and acceptance criteria, not artificially tiny tasks. Keep effective repository/credential isolation; let workers edit and test only within the sanitized workspace when those capabilities have been verified. Supervisor integrates and independently verifies the returned changes.
+
+| Role | Preferred assignment |
+| --- | --- |
+| Heavy multi-file implementation | Claude Sonnet Thinking when the current CLI exposes it and inference is verified; otherwise Gemini Hydrogen High/XHigh |
+| Complex independent review | Claude Opus Thinking when verified available; otherwise a separate Gemini Hydrogen High/XHigh reviewer |
+| Routine implementation and tests | Gemini Hydrogen Medium; use smaller models only when the current catalog confirms availability |
+| Requirements, auth/authorization, migrations, secrets, final security decisions and Git | Codex supervisor; native Astra review when available, without retrying exhausted quota |
+
+Prefer one substantial implementer plus one independent reviewer/test worker for the feature. Codex should not pre-implement most of a delegatable feature and leave AGY only a cosmetic fragment. Track actual acceptance, corrections and elapsed time; no promised token savings or quota assumptions. Existing two-worker/resource limits and no-paid-overage rules remain.
+
+Current catalog observation: this session's1December `agy models` output currently lists four Gemini Hydrogen variants only. The earlier user catalog included Claude, but Claude availability/inference is not verified in this current CLI session. Do not claim Claude has been used, repeatedly try unlisted IDs, or block substantial Gemini work while waiting for Claude access. Recheck the catalog when availability changes.
+
 ## Verified availability, not benchmarked capability
 
 Local `agy --help` and `agy models` were checked. CLI language-server version1.5.20 reported the following exact catalog IDs. Listing a model does not prove usable quota, successful inference, vision input or suitability for this repository.
@@ -26,7 +41,7 @@ These assignments are hypotheses, not model rankings. Compare the default implem
 ## Workflow
 
 1. Supervisor selects the next approved ready requirement and fixes interfaces/allowed files.
-2. Route by risk and observed performance: smaller AGY worker for bounded implementation, a separate worker for independent tests, native review for sensitive boundaries.
+2. Route by risk and observed performance: assign substantial non-security feature implementation to the suitable available AGY worker, with a separate reviewer/test worker as warranted; keep sensitive boundaries supervisor-owned.
 3. Give each worker only vetted required source and a short acceptance brief. Return a diff, tests/results, limitations and blockers.
 4. Supervisor inspects/integrates; run existing build/types/lint/security/native/browser checks appropriate to the change.
 5. Independent review when warranted; repair and rerun affected checks, then supervisor commits/pushes develop and selects the next task. Hosted writes/deployments retain their existing gates.
