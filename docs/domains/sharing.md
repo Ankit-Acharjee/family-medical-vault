@@ -49,3 +49,7 @@ Only the explicit Person owner may edit the initial private emergency profile. O
 ## Approved initial private emergency fields — 18 November 2026
 
 The private profile initially contains only optional owner-entered emergency contact name, relationship, phone and a short emergency note, clearly labeled owner-reported. Do not automatically infer or populate diagnoses, allergies, blood group or medication lists from source statements. Missing fields remain not provided. Public QR remains disabled pending its separate field and consent policy.
+
+## Approved initial emergency QR policy — 1 December 2026
+
+Only the explicit Person owner may publish an emergency QR. Require an explicit field selection and public-preview/consent confirmation. The published snapshot may contain only selected owner-entered emergency-contact name, relationship and phone; exclude the private note, medical records, Person/account identifiers and inferred clinical information. Anyone holding the QR/link may read the selected public snapshot until owner-chosen expiry, at most seven days, or revocation. Revoke future serving immediately, and invalidate the snapshot after an emergency-profile source edit; do not silently refresh public fields. Previously copied information cannot be recalled. Private emergency access rules remain unchanged. No QR dependency, hosted migration or deployment is authorized merely by this policy approval.
