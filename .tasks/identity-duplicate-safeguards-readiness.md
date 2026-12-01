@@ -1,0 +1,13 @@
+# AUTH-05 — private possible-duplicate safeguards readiness
+
+Emergency QR implementation is pushed as ef5d9ec. Its hosted migration remains separately gated. The next application-level gap is private possible-duplicate safeguards; automatic identity reconciliation is explicitly deferred by the existing activation policy.
+
+Current implementation stores a display name and immutable Person ID, without DOB or a global matching service. Managed creation serializes per creator and preserves the same request ID across uncertain retries; repeated request IDs do not create another Person. Existing-account activation does not merge or move records. These safeguards do not warn about a genuinely new creation request using a similar display name.
+
+Proposed narrow slice, pending product approval: show a nonblocking possible-match warning only for exact normalized display-name matches among profiles the creator already has current patient-wide View permission to see. Preserve the ability to create a distinct Person with the same name; require an explicit acknowledgement when matches are present, using a fresh server recheck. Show only already-authorized names/Person identifiers, no contact details or records. No global enumeration, DOB collection, probabilistic identity assertion, automatic merge, owner changes or record transfer. Do not infer that a matching name is the same person.
+
+Likely implementation boundaries: identity/managed-profiles.service.ts, patient creation controller/contracts, features/patients/ManagedProfileForm.tsx and existing managed-profile tests. Reuse existing permission snapshots, patient locks and exact idempotency. A contract-only acknowledgement may be sufficient; assess whether durable provenance is required before proposing a migration. Do not create another store/provider.
+
+Required verification after policy approval: unauthorized/expired/revoked or document-only grants cannot reveal candidates; two people with the same name coexist; concurrent creates/retries remain deterministic; stale candidate/access rechecks fail safely without leaking identity; typed names and acknowledgement survive only the same validated session/context; theme/mobile/keyboard/error checks. Cross-account identity reconciliation stays deferred.
+
+Decision required: whether this limited, already-authorized name-match warning is desired initially, or name-based matching should remain deferred. The current canonical requirement does not define the matching rule, disclosure boundary or acknowledgement semantics; no implementation is authorized by this readiness note alone.
