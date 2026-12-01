@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { isEmergencyProfile, isSaveEmergencyProfile } from '@fmv/contracts';
 import type { EmergencyProfile, EmergencyProfileFields } from '@fmv/contracts';
+import { EmergencyQrDialog } from './EmergencyQrDialog';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import {
@@ -44,6 +45,10 @@ export function EmergencyProfileDialog({
   onClose: () => void;
   onRestoreFocus: () => void;
 }) {
+  const [qrProfile, setQrProfile] = useState<{
+    revision: number;
+    fields: EmergencyProfileFields;
+  } | null>(null);
   const [denied, setDenied] = useState(false),
     [draft, setDraft] = useState<EmergencyProfileFields | null>(null),
     [base, setBase] = useState(0),
@@ -54,6 +59,7 @@ export function EmergencyProfileDialog({
   const path = `/api/patients/${encodeURIComponent(patientId)}/emergency-profile`;
   const deny = () => {
     setDenied(true);
+    setQrProfile(null);
     setDraft(null);
     setConfirmed(false);
     setNotice('');
@@ -105,6 +111,22 @@ export function EmergencyProfileDialog({
       revision: base,
     });
   }
+  const sharedProfile = current?.profile ?? qrProfile;
+  if (qrProfile && sharedProfile && !denied && (current?.canWrite ?? true))
+    return (
+      <EmergencyQrDialog
+        key={patientId + ':' + sharedProfile.revision}
+        patientId={patientId}
+        profile={sharedProfile}
+        enabled={enabled && resource.phase === 'ready' && !!current?.canWrite}
+        onClose={() => setQrProfile(null)}
+        onRestoreFocus={() => {
+          const target = document.getElementById(`${id}-qr-trigger`);
+          if (target instanceof HTMLButtonElement && !target.disabled)
+            target.focus();
+        }}
+      />
+    );
   return (
     <Dialog
       open
@@ -123,8 +145,8 @@ export function EmergencyProfileDialog({
         <DialogHeader>
           <DialogTitle>Private emergency profile</DialogTitle>
           <DialogDescription>
-            Patient: {patientName}. Owner-reported information; public QR access
-            is off.
+            Patient: {patientName}. Owner-reported information. Public sharing
+            requires a separate explicit publication.
           </DialogDescription>
         </DialogHeader>
         {denied ? (
@@ -142,6 +164,17 @@ export function EmergencyProfileDialog({
           </div>
         ) : current ? (
           <div className="space-y-5">
+            {canWrite && current.profile && !draft && (
+              <Button
+                id={`${id}-qr-trigger`}
+                disabled={locked}
+                variant="outline"
+                onClick={() => setQrProfile(current.profile)}
+              >
+                Emergency QR access
+              </Button>
+            )}
+
             <p className="flex items-start gap-2 rounded-xl border border-border bg-muted/40 p-3 text-sm">
               <ShieldCheck
                 size={20}

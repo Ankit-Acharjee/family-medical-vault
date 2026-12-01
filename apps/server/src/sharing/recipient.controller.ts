@@ -11,6 +11,7 @@ import {
 import type { Request, Response } from 'express';
 import { AuthBoundaryGuard } from '../auth/auth.http.js';
 import { TemporaryLinksService } from './temporary-links.service.js';
+import { EmergencyQrService } from '../emergency/emergency-qr.service.js';
 import { validOpaque } from '../auth/auth.crypto.js';
 function request(body: unknown, original = false) {
   if (
@@ -31,7 +32,13 @@ function request(body: unknown, original = false) {
 @Controller('api/sharing')
 @UseGuards(AuthBoundaryGuard)
 export class RecipientController {
-  constructor(private readonly links: TemporaryLinksService) {}
+  constructor(
+    private readonly links: TemporaryLinksService,
+    private readonly emergency: EmergencyQrService,
+  ) {}
+  @Post('emergency') @HttpCode(200) emergencyQr(@Body() body: unknown) {
+    return this.emergency.inspect(request(body).token);
+  }
   @Post('open') @HttpCode(200) open(@Body() body: unknown) {
     return this.links.inspect(request(body).token);
   }

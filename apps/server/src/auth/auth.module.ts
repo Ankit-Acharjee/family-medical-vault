@@ -7,6 +7,7 @@ import {
 import { ProfileActivationService } from '../identity/profile-activation.service.js';
 import { ManagedProfilesService } from '../identity/managed-profiles.service.js';
 import { EmergencyProfileController } from '../emergency/emergency-profile.controller.js';
+import { EmergencyQrService } from '../emergency/emergency-qr.service.js';
 import { EmergencyProfileService } from '../emergency/emergency-profile.service.js';
 import { RecipientController } from '../sharing/recipient.controller.js';
 import { TemporaryLinksService } from '../sharing/temporary-links.service.js';
@@ -182,6 +183,11 @@ class DisabledAccessStore extends AccessStore {
       provide: ManagedProfilesService,
       useFactory: () =>
         new ManagedProfilesService(authConfig()?.databaseUrl ?? null),
+    },
+    {
+      provide: EmergencyQrService,
+      useFactory: () =>
+        new EmergencyQrService(authConfig()?.databaseUrl ?? null),
     },
     {
       provide: EmergencyProfileService,

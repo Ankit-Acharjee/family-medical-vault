@@ -59,14 +59,22 @@ test('OpenAPI documents implemented health, authentication, patient and vault ro
           '/api/profile-activation/claim',
           '/api/profile-activation/status',
         ].includes(path) ||
-        ['/api/sharing/open', '/api/sharing/original'].includes(path),
+        [
+          '/api/sharing/open',
+          '/api/sharing/original',
+          '/api/sharing/emergency',
+        ].includes(path),
     ),
   );
   assert.ok(document.paths['/health'].get.responses['200']);
   assert.ok(document.paths['/api/patients'].get);
   assert.ok(document.paths['/api/patients/{patientId}/documents'].get);
   assert.ok(!document.paths['/api/trends']);
-  for (const path of ['/api/sharing/open', '/api/sharing/original']) {
+  for (const path of [
+    '/api/sharing/open',
+    '/api/sharing/original',
+    '/api/sharing/emergency',
+  ]) {
     assert.ok(document.paths[path].post);
     assert.ok(!document.paths[path].get);
   }

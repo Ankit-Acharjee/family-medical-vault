@@ -6,6 +6,9 @@ import {
   isCreateEmergencyQr,
   isEmergencyQrPreview,
   isEmergencyQrPublic,
+  isEmergencyQrSummary,
+  isEmergencyQrList,
+  isCreateEmergencyQrResult,
 } from '../../../packages/contracts/dist/emergency-qr.js';
 import { isEmergencyProfileFields } from '../../../packages/contracts/dist/emergency-profile.js';
 
@@ -220,4 +223,53 @@ test('selected values use existing emergency contact validation including its Un
       );
     }
   }
+});
+
+test('publication metadata and one-time results reject expanded, duplicate and sparse shapes', () => {
+  const publication = {
+    id: create().requestId,
+    sourceRevision: 1,
+    selectedFields: ['contactName'],
+    createdAt: '2026-12-01T12:00:00.000Z',
+    expiresAt: input().expiresAt,
+    state: 'active',
+  };
+  assert.equal(isEmergencyQrSummary(publication), true);
+  for (const state of ['active', 'expired', 'revoked', 'source-invalid'])
+    assert.equal(isEmergencyQrSummary({ ...publication, state }), true);
+  for (const change of [
+    { state: 'unknown' },
+    { token: 'secret' },
+    { selectedFields: [] },
+    { expiresAt: publication.createdAt },
+    { sourceRevision: 0 },
+  ])
+    assert.equal(isEmergencyQrSummary({ ...publication, ...change }), false);
+  const list = {
+    patientId: create().requestId,
+    publications: [publication],
+    limited: false,
+  };
+  assert.equal(isEmergencyQrList(list), true);
+  for (const publications of [
+    new Array(1),
+    [publication, publication],
+    new Array(51).fill(publication),
+    [null],
+  ])
+    assert.equal(isEmergencyQrList({ ...list, publications }), false);
+  assert.equal(isEmergencyQrList({ ...list, token: 'secret' }), false);
+  const result = { publication, token: 'a'.repeat(43), created: true };
+  assert.equal(isCreateEmergencyQrResult(result), true);
+  assert.equal(
+    isCreateEmergencyQrResult({ ...result, created: false, token: null }),
+    true,
+  );
+  for (const change of [
+    { token: null },
+    { token: 'a'.repeat(42) },
+    { created: false },
+    { patientId: create().requestId },
+  ])
+    assert.equal(isCreateEmergencyQrResult({ ...result, ...change }), false);
 });

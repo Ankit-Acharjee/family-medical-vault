@@ -126,3 +126,69 @@ export function isEmergencyQrPublic(v: unknown): v is EmergencyQrPublic {
     v.provenance === 'owner-reported'
   );
 }
+
+export type EmergencyQrSummary = {
+  id: string;
+  sourceRevision: number;
+  selectedFields: EmergencyQrField[];
+  createdAt: string;
+  expiresAt: string;
+  state: 'active' | 'expired' | 'revoked' | 'source-invalid';
+};
+export type EmergencyQrList = {
+  patientId: string;
+  publications: EmergencyQrSummary[];
+  limited: boolean;
+};
+export type CreateEmergencyQrResult = {
+  publication: EmergencyQrSummary;
+  token: string | null;
+  created: boolean;
+};
+export function isEmergencyQrSummary(v: unknown): v is EmergencyQrSummary {
+  return (
+    object(v) &&
+    exactKeys(v, [
+      'id',
+      'sourceRevision',
+      'selectedFields',
+      'createdAt',
+      'expiresAt',
+      'state',
+    ]) &&
+    uuid(v.id) &&
+    revision(v.sourceRevision) &&
+    selection(v.selectedFields) &&
+    timestamp(v.createdAt) &&
+    timestamp(v.expiresAt) &&
+    Date.parse(v.expiresAt) > Date.parse(v.createdAt) &&
+    ['active', 'expired', 'revoked', 'source-invalid'].includes(
+      v.state as string,
+    )
+  );
+}
+export function isEmergencyQrList(v: unknown): v is EmergencyQrList {
+  return (
+    object(v) &&
+    exactKeys(v, ['patientId', 'publications', 'limited']) &&
+    uuid(v.patientId) &&
+    typeof v.limited === 'boolean' &&
+    Array.isArray(v.publications) &&
+    v.publications.length <= 50 &&
+    Array.from(v.publications).every(isEmergencyQrSummary) &&
+    new Set(v.publications.map((p) => p.id)).size === v.publications.length
+  );
+}
+export function isCreateEmergencyQrResult(
+  v: unknown,
+): v is CreateEmergencyQrResult {
+  return (
+    object(v) &&
+    exactKeys(v, ['publication', 'token', 'created']) &&
+    isEmergencyQrSummary(v.publication) &&
+    typeof v.created === 'boolean' &&
+    (v.created
+      ? typeof v.token === 'string' && /^[A-Za-z0-9_-]{43}$/.test(v.token)
+      : v.token === null)
+  );
+}

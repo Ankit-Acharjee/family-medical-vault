@@ -8,6 +8,10 @@ The Prisma configuration tool's pinned Effect3.20.0 was reported under [GHSA-758
 
 The current moderate [minimatch advisory](https://github.com/advisories/GHSA-g3hv-75wg-m249) remains visible through ESLint10.14.0. Its published fix is a major minimatch upgrade; it is not forced beneath ESLint without compatibility review. Production audit reports zero moderate/high/critical findings. This preserves the existing high/critical gate, not a new severity exemption. Build/lint glob inputs must remain trusted repository/configuration inputs.
 
+## Patched cross-spawn — 1 December 2026
+
+The registry gate detected critical [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m), Windows batch-command argument injection, in existing cross-spawn7.0.6 paths through ESLint, tsc-watch and Prisma's foreground-child. The version-qualified override `cross-spawn@>=7.0.0 <7.1.0` pins the published fixed7.1.0 release. No advisory suppression or new application dependency is introduced. Generation, typecheck, build and lint verify the existing toolchain locally; Windows-specific execution has not been tested on this Mac. The full unfiltered audit passes the high/critical gate, with the existing moderate ESLint minimatch advisory still visible.
+
 ## Historical exception
 
 - Advisory: [GHSA-fc5q-39xc-vjpf / CVE-2026-112366](https://github.com/advisories/GHSA-fc5q-39xc-vjpf), high severity picomatch repeated-extglob ReDoS. Upstream lists no patched release as reviewed on 18 November.
