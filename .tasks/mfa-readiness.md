@@ -1,0 +1,13 @@
+# AUTH-06 optional stronger authentication — feasibility, 1 December 2026
+
+Next application requirement after the approved private duplicate-warning slice. This is read-only feasibility research, not enrollment, a provider configuration change or a new authentication flow.
+
+Current SupabaseProvider is a server-owned REST adapter; encrypted opaque app sessions are issued by AuthService. There is no browser-owned provider session, administrative key or MFA challenge/session kind. The adapter currently retains provider access/refresh tokens plus verified user id/email only. Adding an authenticator therefore requires an explicit restricted challenge phase, verified assurance handling and atomic token rotation; a decorative frontend prompt cannot protect the existing principal/session path. Existing deactivation/reactivation/recovery generation fences must remain authoritative.
+
+Current primary-source discovery via Context7 /supabase/auth identifies factor enrollment/challenge/verify routes and an AAL2 token/refresh-token upgrade. The upstream master branch also lists recovery-code endpoints. These are upstream capabilities, not proof that this particular hosted Supabase project exposes recovery codes or identical semantics; verify deployed support and limits before choosing an implementation or enabling any enrollment. No hosted account settings or real factors have been queried or changed.
+
+Sources: https://github.com/supabase/auth/blob/master/internal/api/api.go ; https://github.com/supabase/auth/blob/master/internal/api/token.go ; https://github.com/supabase/auth/blob/master/internal/tokens/service.go ; https://github.com/supabase/auth/blob/master/openapi.yaml . No provider guarantee, paid service, dependency or browser SDK is inferred.
+
+Policy gate: the canonical optional-stronger-auth requirement does not define lost-authenticator recovery authority. Proposed boundary: email/password reset must not bypass MFA; recovery requires a separately provisioned one-time recovery mechanism or another verified factor. Do not introduce an administrative bypass or enable enrollment until recovery capability and policy are approved and tested. Ask this specific recovery question in plain chat because the user reported transient input prompts.
+
+Independent work while policy is pending: review existing session/recovery/refresh tests for AAL/factor boundaries using synthetic provider responses, design a no-data restricted challenge contract, and verify public deployed-platform documentation. Keep security/backend decisions supervisor-owned; AGY may handle sanitized UI and fixtures only after frozen interfaces. Native quota-exhausted reviewers remain unavailable; do not retry them or substitute paid API access.
