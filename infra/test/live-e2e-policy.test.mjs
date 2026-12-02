@@ -1,0 +1,198 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import process from 'node:process';
+import { URL, URLSearchParams } from 'node:url';
+import {
+  backendEnvironment,
+  developmentProject,
+  liveSteps,
+  parseLiveArgs,
+  safeLiveResult,
+  validateCredentialFile,
+  validateLiveEnvironment,
+} from '../e2e/live-policy.mjs';
+
+function fixture() {
+  const database = new URL('postgresql://localhost/postgres');
+  database.username = `fmv_app.${developmentProject}`;
+  database.password = 'test-only-not-a-secret';
+  database.hostname = 'test.pooler.supabase.com';
+  database.port = '5432';
+  database.search = new URLSearchParams({
+    schema: 'fmv',
+    sslmode: 'verify-full',
+    sslrootcert: '/test/ca.crt',
+  }).toString();
+  return {
+    AUTH_ENABLED: 'true',
+    R2_ENABLED: 'true',
+    AUTH_ORIGIN: 'http://127.0.0.1:5173',
+    SUPABASE_URL: `https://${developmentProject}.supabase.co`,
+    DATABASE_URL: database.href,
+    SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture',
+    AUTH_SESSION_KEY: 'a'.repeat(64),
+    R2_ACCOUNT_ID: 'b'.repeat(32),
+    R2_BUCKET: 'synthetic-fixtures',
+    R2_ACCESS_KEY_ID: 'fixture-key',
+    R2_SECRET_ACCESS_KEY: 'fixture-secret',
+  };
+}
+test('live mode is explicit and ambiguous or credential-bearing arguments are rejected', () => {
+  assert.equal(parseLiveArgs([]), 'check');
+  assert.equal(parseLiveArgs(['--run', '--confirm-development-writes']), 'run');
+  for (const args of [
+    ['--run'],
+    ['--check', '--run'],
+    ['--check', '--check'],
+    ['--confirm-development-writes'],
+    ['--password=private'],
+  ])
+    assert.throws(() => parseLiveArgs(args), /^Error: LIVE_/);
+});
+test('production, mismatched targets, TLS weakening and endpoint overrides fail closed without values', () => {
+  assert.equal(validateLiveEnvironment(fixture()).profileName, 'FMV E2E OWNER');
+  for (const changes of [
+    { NODE_ENV: 'production' },
+    { CI: 'true' },
+    { AUTH_ENABLED: 'false' },
+    { R2_ENABLED: 'false' },
+    { AUTH_ORIGIN: 'https://example.invalid' },
+    { SUPABASE_URL: 'https://other.supabase.co' },
+    { R2_ENDPOINT: 'https://example.invalid' },
+    { VITE_R2_SECRET: 'private-marker' },
+  ])
+    assert.throws(() => validateLiveEnvironment({ ...fixture(), ...changes }), {
+      message: 'LIVE_DEVELOPMENT_CONFIG',
+    });
+  for (const mutate of [
+    (u) => {
+      u.username = 'postgres';
+    },
+    (u) => {
+      u.hostname = 'example.invalid';
+    },
+    (u) => {
+      u.searchParams.set('sslmode', 'require');
+    },
+    (u) => {
+      u.searchParams.append('sslmode', 'verify-full');
+    },
+    (u) => {
+      u.searchParams.set('sslrootcert', 'relative.crt');
+    },
+    (u) => {
+      u.searchParams.set('ssl', 'false');
+    },
+  ]) {
+    const env = fixture(),
+      u = new URL(env.DATABASE_URL);
+    mutate(u);
+    env.DATABASE_URL = u.href;
+    assert.throws(() => validateLiveEnvironment(env), {
+      message: 'LIVE_DEVELOPMENT_CONFIG',
+    });
+  }
+});
+test('children receive runtime credentials only, never owner or test-account credentials', () => {
+  const filtered = backendEnvironment({
+    ...fixture(),
+    MIGRATION_DATABASE_URL: 'owner-marker',
+    FMV_E2E_OWNER_PASSWORD: 'test-marker',
+    NODE_OPTIONS: '--inspect',
+    VITE_SECRET: 'marker',
+  });
+  for (const key of [
+    'MIGRATION_DATABASE_URL',
+    'FMV_E2E_OWNER_PASSWORD',
+    'NODE_OPTIONS',
+    'VITE_SECRET',
+  ])
+    assert.equal(key in filtered, false);
+  assert.equal(filtered.HOST, '127.0.0.1');
+  assert.equal(filtered.PORT, '3000');
+});
+test('private test settings reject unknown keys/placeholders without exposing values', () => {
+  const valid = {
+    FMV_E2E_OWNER_EMAIL: 'fixture@example.invalid',
+    FMV_E2E_OWNER_PASSWORD: 'private-marker',
+  };
+  assert.equal(validateCredentialFile(valid).email, valid.FMV_E2E_OWNER_EMAIL);
+  for (const values of [
+    {},
+    { ...valid, EXTRA: 'private-marker' },
+    { ...valid, FMV_E2E_OWNER_PASSWORD: 'replace_locally' },
+  ])
+    assert.throws(() => validateCredentialFile(values), {
+      message: 'LIVE_PRIVATE_SETTINGS',
+    });
+});
+test('partial, reordered and uncertain cleanup reports cannot pass', () => {
+  const result = {
+    completedSteps: [...liveSteps],
+    leftInTrash: true,
+    protectionPending: true,
+    cleanupRequired: false,
+  };
+  assert.equal(safeLiveResult(result, liveSteps), true);
+  assert.equal(
+    safeLiveResult({ ...result, cleanupRequired: true }, liveSteps),
+    false,
+  );
+  assert.equal(safeLiveResult(result, liveSteps.slice(1)), false);
+  assert.equal(
+    safeLiveResult(
+      { ...result, completedSteps: [...liveSteps].reverse() },
+      liveSteps,
+    ),
+    false,
+  );
+});
+test('missing live confirmation exits before private configuration or network', () => {
+  const r = spawnSync(
+    process.execPath,
+    ['infra/scripts/live-e2e.mjs', '--run'],
+    { encoding: 'utf8', env: { PATH: process.env.PATH }, timeout: 5000 },
+  );
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /prior development-test approval/);
+  assert.equal(r.stderr, '');
+});
+
+test('driver rejects invalid context and redacts browser failures without replaying writes', async () => {
+  const { runOwnerJourney } =
+    await import('../../apps/web/e2e-live/owner-journey.mjs');
+  const { createSyntheticDocument } =
+    await import('../e2e/synthetic-document.mjs');
+  let navigations = 0;
+  const page = {
+    goto: async () => {
+      navigations++;
+      throw Error('private-marker-password-and-link');
+    },
+    getByRole: () => {
+      throw Error('private-marker');
+    },
+  };
+  const args = {
+    ownerPage: page,
+    recipientPage: {},
+    baseURL: 'http://127.0.0.1:5173',
+    patientName: 'FMV E2E OWNER',
+    fixture: createSyntheticDocument('a'.repeat(32)),
+  };
+  await assert.rejects(
+    runOwnerJourney({ ...args, patientName: 'Personal account' }),
+    (e) =>
+      e.message === 'LIVE_STEP_select_patient' && e.cleanupRequired === false,
+  );
+  assert.equal(navigations, 0);
+  await assert.rejects(
+    runOwnerJourney(args),
+    (e) =>
+      e.message === 'LIVE_STEP_select_patient' &&
+      e.cleanupRequired === false &&
+      !JSON.stringify(e).includes('private-marker'),
+  );
+  assert.equal(navigations, 1);
+});
