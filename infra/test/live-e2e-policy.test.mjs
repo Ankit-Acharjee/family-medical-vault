@@ -196,3 +196,108 @@ test('driver rejects invalid context and redacts browser failures without replay
   );
   assert.equal(navigations, 1);
 });
+
+test('readonly account preflight shares browser request context and disposes private response bodies', async () => {
+  const { readJson } = await import('../scripts/live-e2e.mjs');
+  let disposed = 0,
+    seen;
+  const page = {
+    url: () => 'http://localhost:5173/#documents',
+    request: {
+      get: async (url, options) => {
+        seen = { url, options };
+        return {
+          ok: () => true,
+          json: async () => ({ valid: true }),
+          dispose: async () => {
+            disposed++;
+          },
+        };
+      },
+    },
+  };
+  assert.deepEqual(await readJson(page, '/api/auth/account'), { valid: true });
+  assert.equal(seen.url, 'http://localhost:5173/api/auth/account');
+  assert.equal(seen.options.maxRedirects, 0);
+  assert.equal(disposed, 1);
+  page.request.get = async () => ({
+    ok: () => false,
+    status: () => 403,
+    dispose: async () => {
+      disposed++;
+    },
+  });
+  await assert.rejects(
+    readJson(page, '/api/auth/account'),
+    (e) => e.message === 'LIVE_TEST_ACCOUNT' && e.readStatus === 403,
+  );
+  assert.equal(disposed, 2);
+});
+
+test('signout uses the actual account route and confirms unauthorized account access', async () => {
+  const { signOut } = await import('../scripts/live-e2e.mjs');
+  const visited = [];
+  const page = {
+    goto: async (url) => {
+      visited.push(url);
+    },
+    getByRole: () => ({ click: async () => {}, waitFor: async () => {} }),
+    evaluate: async () => true,
+  };
+  assert.equal(await signOut(page, 'http://localhost:5173'), true);
+  assert.deepEqual(visited, ['http://localhost:5173/#account']);
+});
+
+test('login response finishes before private preflight; missing profile remains a distinct safe gate', async () => {
+  const { signInAndCheck } = await import('../scripts/live-e2e.mjs');
+  const events = [];
+  const page = {
+    on: () => {},
+    off: () => {},
+    goto: async () => {},
+    url: () => 'http://localhost:5173/#overview',
+    getByLabel: () => ({ fill: async () => {} }),
+    getByRole: () => ({
+      click: async () => {
+        events.push('click');
+      },
+    }),
+    waitForResponse: async () => {
+      events.push('wait');
+      return {
+        status: () => 200,
+        ok: () => true,
+        finished: async () => {
+          events.push('finished');
+          return null;
+        },
+      };
+    },
+    request: {
+      get: async (url) => {
+        assert.ok(events.includes('finished'));
+        return {
+          ok: () => true,
+          dispose: async () => {},
+          json: async () =>
+            url.endsWith('/account')
+              ? { email: 'fixture@example.invalid' }
+              : { person: null },
+        };
+      },
+    },
+  };
+  await assert.rejects(
+    signInAndCheck(
+      page,
+      'http://localhost:5173',
+      { email: 'fixture@example.invalid', password: 'synthetic-only' },
+      'FMV E2E OWNER',
+    ),
+    (e) =>
+      e.message === 'LIVE_TEST_ACCOUNT' &&
+      e.accountCheck === 'profile_missing' &&
+      e.loginStatus === 200,
+  );
+  assert.ok(events.indexOf('wait') < events.indexOf('click'));
+});

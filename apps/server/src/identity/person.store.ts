@@ -33,14 +33,18 @@ export class PrismaPersonStore extends PersonStore implements OnModuleDestroy {
   }
   async find(principal: Principal) {
     const { issuer, subject } = principal;
-    return this.db.$transaction(async (db) => {
-      await assertActivePrincipal(db, principal);
-      const rows = await db.$queryRaw<OwnPerson[]>`
+    return this.db.$transaction(
+      async (db) => {
+        await assertActivePrincipal(db, principal);
+        const rows = await db.$queryRaw<OwnPerson[]>`
       SELECT p.id, p.display_name AS "displayName"
       FROM fmv.persons p JOIN fmv.app_accounts a ON a.id = p.owner_account_id
       WHERE a.issuer = ${issuer} AND a.subject = ${subject}`;
-      return rows[0] ?? null;
-    });
+        return rows[0] ?? null;
+      },
+      // Remote lifecycle checks can exceed five seconds; retain a bounded budget.
+      { maxWait: 5000, timeout: 20000 },
+    );
   }
   async create(principal: Principal, displayName: string) {
     const { issuer, subject } = principal;

@@ -137,19 +137,46 @@ async function build(env, owned) {
     throw Error('LIVE_BUILD');
   }
 }
-async function readJson(page, path) {
-  const result = await page.evaluate(async (p) => {
-    const response = await globalThis.fetch(p, {
-      credentials: 'same-origin',
-      cache: 'no-store',
-    });
-    if (!response.ok) return null;
-    return response.json();
-  }, path);
-  if (!result || typeof result !== 'object') throw Error('LIVE_TEST_ACCOUNT');
-  return result;
+export async function readJson(page, path) {
+  // Share the browser cookie jar; readonly preflight must survive UI navigation.
+  const response = await page.request.get(new URL(path, page.url()).href, {
+    timeout: 30000,
+    maxRedirects: 0,
+    headers: { 'Cache-Control': 'no-store' },
+  });
+  try {
+    if (!response.ok()) {
+      const error = Error('LIVE_TEST_ACCOUNT');
+      error.readStatus = response.status();
+      throw error;
+    }
+    const result = await response.json();
+    if (!result || typeof result !== 'object') throw Error('LIVE_TEST_ACCOUNT');
+    return result;
+  } finally {
+    await response.dispose();
+  }
 }
-async function signInAndCheck(page, baseURL, credentials, profileName) {
+const accountChecks = Object.freeze([
+  'login',
+  'account',
+  'account_email',
+  'active_account',
+  'profile',
+  'profile_missing',
+  'profile_name',
+  'patient_access',
+  'empty_documents',
+  'fixture_trash',
+]);
+export async function signInAndCheck(page, baseURL, credentials, profileName) {
+  let check = 'login',
+    loginStatus = null;
+  const responseStatus = (response) => {
+    if (response.url() === baseURL + '/api/auth/login')
+      loginStatus = response.status();
+  };
+  page.on('response', responseStatus);
   try {
     await page.goto(baseURL + '/#auth-login');
     await page
@@ -158,36 +185,41 @@ async function signInAndCheck(page, baseURL, credentials, profileName) {
     await page
       .getByLabel('Password', { exact: true })
       .fill(credentials.password);
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-    await page.waitForFunction(
-      async () => {
-        try {
-          const r = await globalThis.fetch('/api/auth/account', {
-            cache: 'no-store',
-          });
-          return r.ok;
-        } catch {
-          return false;
-        }
-      },
-      undefined,
-      { timeout: 20000, polling: 250 },
-    );
+    const [login] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.url() === baseURL + '/api/auth/login' &&
+          response.request().method() === 'POST',
+        { timeout: 20000 },
+      ),
+      page.getByRole('button', { name: 'Sign in', exact: true }).click(),
+    ]);
+    loginStatus = login.status();
+    if (!login.ok() || (await login.finished()))
+      throw Error('LIVE_TEST_ACCOUNT');
+    check = 'account';
     const account = await readJson(page, '/api/auth/account');
+    check = 'account_email';
     if (
       typeof account.email !== 'string' ||
-      account.email.toLowerCase() !== credentials.email.toLowerCase() ||
-      account.status === 'deactivated'
+      account.email.trim().toLowerCase() !==
+        credentials.email.trim().toLowerCase()
     )
       throw Error();
+    check = 'active_account';
+    if (account.status === 'deactivated') throw Error();
+    check = 'profile';
     const own = await readJson(page, '/api/auth/person');
+    check = 'profile_missing';
+    if (!own.person) throw Error();
+    check = 'profile_name';
     if (
-      !own.person ||
       own.person.displayName !== profileName ||
       typeof own.person.id !== 'string' ||
       !/^[a-f0-9-]{36}$/i.test(own.person.id)
     )
       throw Error();
+    check = 'patient_access';
     const patients = await readJson(page, '/api/patients');
     const self = Array.isArray(patients.patients)
       ? patients.patients.filter(
@@ -198,6 +230,7 @@ async function signInAndCheck(page, baseURL, credentials, profileName) {
         )
       : [];
     if (self.length !== 1) throw Error();
+    check = 'empty_documents';
     const documents = await readJson(
       page,
       `/api/patients/${encodeURIComponent(own.person.id)}/documents`,
@@ -208,6 +241,7 @@ async function signInAndCheck(page, baseURL, credentials, profileName) {
       documents.documents.length !== 0
     )
       throw Error();
+    check = 'fixture_trash';
     const trash = await readJson(
       page,
       `/api/patients/${encodeURIComponent(own.person.id)}/trash`,
@@ -221,8 +255,14 @@ async function signInAndCheck(page, baseURL, credentials, profileName) {
       )
     )
       throw Error();
-  } catch {
-    throw Error('LIVE_TEST_ACCOUNT');
+  } catch (failure) {
+    const error = Error('LIVE_TEST_ACCOUNT');
+    error.readStatus = failure?.readStatus;
+    error.accountCheck = check;
+    error.loginStatus = loginStatus;
+    throw error;
+  } finally {
+    page.off('response', responseStatus);
   }
 }
 async function verifyRuntime(env) {
@@ -279,9 +319,9 @@ async function verifyRuntime(env) {
     await client.end().catch(() => {});
   }
 }
-async function signOut(page, baseURL) {
+export async function signOut(page, baseURL) {
   try {
-    await page.goto(baseURL + '/#auth-account', { timeout: 10000 });
+    await page.goto(baseURL + '/#account', { timeout: 10000 });
     await page
       .getByRole('button', { name: 'Sign out', exact: true })
       .click({ timeout: 5000 });
@@ -523,6 +563,21 @@ export async function main(args = process.argv.slice(2)) {
       report.leftInTrash = true;
     }
     report.failureStage = stage;
+    if (stage === 'sign_in' && accountChecks.includes(e?.accountCheck)) {
+      report.accountCheck = e.accountCheck;
+      if (
+        Number.isInteger(e.readStatus) &&
+        e.readStatus >= 100 &&
+        e.readStatus <= 599
+      )
+        report.readHttpStatus = e.readStatus;
+      if (
+        Number.isInteger(e.loginStatus) &&
+        e.loginStatus >= 100 &&
+        e.loginStatus <= 599
+      )
+        report.loginHttpStatus = e.loginStatus;
+    }
     if (stage === 'journey') {
       const step = ['select_patient', ...liveSteps].find(
         (code) => e?.message === `LIVE_STEP_${code}`,
