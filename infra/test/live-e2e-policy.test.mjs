@@ -301,3 +301,83 @@ test('login response finishes before private preflight; missing profile remains 
   );
   assert.ok(events.indexOf('wait') < events.indexOf('click'));
 });
+
+test('profile creation flag requires explicit confirmed live mode', () => {
+  for (const args of [
+    ['--create-test-profile'],
+    ['--check', '--create-test-profile'],
+    ['--run', '--create-test-profile'],
+  ])
+    assert.throws(() => parseLiveArgs(args));
+  assert.equal(
+    parseLiveArgs([
+      '--run',
+      '--confirm-development-writes',
+      '--create-test-profile',
+    ]),
+    'run',
+  );
+});
+
+test('approved onboarding creates only a missing profile and does not recreate an existing one', async () => {
+  const { signInAndCheck } = await import('../scripts/live-e2e.mjs');
+  const name = 'FMV E2E OWNER',
+    id = '00000000-0000-4000-8000-000000000001';
+  let exists = false,
+    creations = 0,
+    currentUrl = '';
+  const response = {
+    status: () => 200,
+    ok: () => true,
+    finished: async () => null,
+  };
+  const page = {
+    on: () => {},
+    off: () => {},
+    goto: async (url) => {
+      currentUrl = url;
+    },
+    url: () => 'http://localhost:5173/#overview',
+    getByLabel: (label) => ({
+      fill: async (value) => {
+        if (label === 'Your name') {
+          assert.equal(currentUrl, 'http://localhost:5173/#account');
+          assert.equal(value, name);
+        }
+      },
+    }),
+    getByRole: (_role, options) => ({
+      click: async () => {
+        if (options.name === 'Create my profile') {
+          exists = true;
+          creations++;
+        }
+      },
+    }),
+    waitForResponse: async () => response,
+    request: {
+      get: async (url) => ({
+        ok: () => true,
+        dispose: async () => {},
+        json: async () => {
+          if (url.endsWith('/account'))
+            return { email: 'fixture@example.invalid' };
+          if (url.endsWith('/person'))
+            return { person: exists ? { id, displayName: name } : null };
+          if (url.endsWith('/patients'))
+            return {
+              patients: [{ id, displayName: name, relationship: 'self' }],
+            };
+          return { documents: [], storageReady: true };
+        },
+      }),
+    },
+  };
+  const credentials = {
+    email: 'fixture@example.invalid',
+    password: 'synthetic-only',
+  };
+  await signInAndCheck(page, 'http://localhost:5173', credentials, name, true);
+  await signInAndCheck(page, 'http://localhost:5173', credentials, name, true);
+  assert.equal(creations, 1);
+});

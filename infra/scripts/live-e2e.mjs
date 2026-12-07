@@ -164,12 +164,19 @@ const accountChecks = Object.freeze([
   'active_account',
   'profile',
   'profile_missing',
+  'profile_create',
   'profile_name',
   'patient_access',
   'empty_documents',
   'fixture_trash',
 ]);
-export async function signInAndCheck(page, baseURL, credentials, profileName) {
+export async function signInAndCheck(
+  page,
+  baseURL,
+  credentials,
+  profileName,
+  createProfile = false,
+) {
   let check = 'login',
     loginStatus = null;
   const responseStatus = (response) => {
@@ -209,7 +216,30 @@ export async function signInAndCheck(page, baseURL, credentials, profileName) {
     check = 'active_account';
     if (account.status === 'deactivated') throw Error();
     check = 'profile';
-    const own = await readJson(page, '/api/auth/person');
+    let own = await readJson(page, '/api/auth/person');
+    if (
+      own.person === null &&
+      createProfile &&
+      profileName === 'FMV E2E OWNER'
+    ) {
+      check = 'profile_create';
+      await page.goto(baseURL + '/#account');
+      await page.getByLabel('Your name', { exact: true }).fill(profileName);
+      const [created] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            response.url() === baseURL + '/api/auth/person' &&
+            response.request().method() === 'POST',
+          { timeout: 30000 },
+        ),
+        page
+          .getByRole('button', { name: 'Create my profile', exact: true })
+          .click(),
+      ]);
+      if (!created.ok() || (await created.finished()))
+        throw Error('LIVE_TEST_ACCOUNT');
+      own = await readJson(page, '/api/auth/person');
+    }
     check = 'profile_missing';
     if (!own.person) throw Error();
     check = 'profile_name';
@@ -451,6 +481,7 @@ export async function main(args = process.argv.slice(2)) {
     status: 'failed',
     authSessionClosed: false,
     completedSteps: completed,
+    uploadResponses: [],
     hostedWritesAttempted: false,
     fixtureMutationAttempted: false,
     cleanupRequired: false,
@@ -518,6 +549,21 @@ export async function main(args = process.argv.slice(2)) {
       viewport: { width: 390, height: 844 },
     });
     ownerPage = await owner.newPage();
+    ownerPage.on('response', (response) => {
+      const url = new URL(response.url());
+      if (url.origin !== config.baseURL || report.uploadResponses.length >= 20)
+        return;
+      const path = url.pathname;
+      const operation = /\/uploads$/.test(path)
+        ? 'allocate'
+        : /\/uploads\/[^/]+\/content$/.test(path)
+          ? 'content'
+          : /\/uploads\/[^/]+\/finalize$/.test(path)
+            ? 'finalize'
+            : null;
+      if (operation)
+        report.uploadResponses.push({ operation, status: response.status() });
+    });
     const recipientPage = await recipient.newPage();
     ownerPage.setDefaultTimeout(20000);
     recipientPage.setDefaultTimeout(20000);
@@ -528,6 +574,7 @@ export async function main(args = process.argv.slice(2)) {
       config.baseURL,
       credentials,
       config.profileName,
+      args.includes('--create-test-profile'),
     );
     const { createSyntheticDocument } =
       await import('../e2e/synthetic-document.mjs');
@@ -583,6 +630,8 @@ export async function main(args = process.argv.slice(2)) {
         (code) => e?.message === `LIVE_STEP_${code}`,
       );
       if (step) report.failureStep = step;
+      if (['timeout', 'failed'].includes(e?.failureKind))
+        report.failureKind = e.failureKind;
     }
   } finally {
     // Never persist cookies, storage state, screenshots, traces, raw errors or secret links.

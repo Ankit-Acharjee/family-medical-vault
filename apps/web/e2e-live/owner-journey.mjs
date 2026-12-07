@@ -2,7 +2,9 @@ import { URL } from 'node:url';
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { expect } from '@playwright/test';
+import { expect as baseExpect } from '@playwright/test';
+
+const expect = baseExpect.configure({ timeout: 30000 });
 
 const CAPABILITY_HASH_RE = /^#shared=[A-Za-z0-9_-]{43}$/;
 const SHARE_LINK_LABEL = 'Secret sharing link — copy now';
@@ -200,7 +202,7 @@ export async function runOwnerJourney({
       await uploadDialog
         .getByRole('button', { name: 'Upload selected files', exact: true })
         .click();
-      await expect(uploadDialog).toBeHidden();
+      await expect(uploadDialog).toBeHidden({ timeout: 90000 });
       await expect(previewBtn).toBeVisible();
       uploadedKnown = true;
     });
@@ -504,6 +506,11 @@ export async function runOwnerJourney({
       ((uploadAttempted || uploadedKnown) && !leftInTrash);
 
     const sanitizedError = new Error(`LIVE_STEP_${activeStep}`);
+    sanitizedError.failureKind =
+      failure?.name === 'TimeoutError' ||
+      /Timed out|Timeout.*exceeded/i.test(failure?.message ?? '')
+        ? 'timeout'
+        : 'failed';
     sanitizedError.cleanupRequired = Boolean(cleanupRequired);
     sanitizedError.leftInTrash = Boolean(leftInTrash);
     sanitizedError.protectionPending = Boolean(protectionPending);

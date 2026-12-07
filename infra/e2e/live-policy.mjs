@@ -30,6 +30,7 @@ export function parseLiveArgs(args) {
           '--init',
           '--run',
           '--confirm-development-writes',
+          '--create-test-profile',
           '--help',
         ].includes(x),
     ) ||
@@ -41,7 +42,9 @@ export function parseLiveArgs(args) {
   );
   if (
     modes.length > 1 ||
-    (args.includes('--confirm-development-writes') && !args.includes('--run'))
+    (args.includes('--confirm-development-writes') &&
+      !args.includes('--run')) ||
+    (args.includes('--create-test-profile') && !args.includes('--run'))
   )
     throw Error('LIVE_ARGUMENTS');
   const mode = modes[0]?.slice(2) ?? 'check';

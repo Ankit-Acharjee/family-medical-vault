@@ -2,6 +2,12 @@
 
 This opt-in acceptance runner exercises DOC upload/search/preview/original export, owner-selected temporary sharing/revocation, and reversible Trash/Restore through the real application. It uses existing development Supabase and private R2, not intercepted API responses. No new dependency, migration, provider, or production deployment is needed.
 
+## Simple version — let the agent run it
+
+You only need a separate verified test login and its credentials saved privately in `.local/live-e2e.env` (the agent can create the empty settings file). Never paste the password in chat. Ask the agent to run the test and approve its development changes. If the account has no personal profile, the agent can create **FMV E2E OWNER** with your separate approval. You do not need to run the commands below yourself.
+
+The agent handles the local servers, upload, checks, revocation, Trash/Restore and sign-out. The sections below document its safeguards and manual commands for troubleshooting.
+
 ## Prepare the private test account
 
 1. Use a **separate, verified development test account**, never your personal medical-record account. Sign up/verify manually through the existing app, then create its personal profile with the exact name **FMV E2E OWNER**. Leave its active documents empty. Existing Trash may contain only earlier uniquely named `FMV_E2E_<32 lowercase hex characters>.pdf` fixtures. The runner refuses other profiles or records; it does not create accounts, send signup emails, or provision profiles.
@@ -23,6 +29,8 @@ Repository AGENTS.md requires separate approval for hosted writes. Review this e
 
 After explicit approval: `pnpm e2e:live --run --confirm-development-writes`.
 The CLI confirmation is an accidental-run guard, not a replacement for approval.
+
+If creating the test account's personal profile is **separately approved**, add `--create-test-profile`. It uses the existing “Your name” / “Create my profile” onboarding only when the authenticated account has no Person, creates exactly **FMV E2E OWNER**, and then rechecks ownership and empty records. It never renames an existing profile or creates another login account. Without this flag, missing profiles remain a blocking check.
 
 ## Results and limits
 
