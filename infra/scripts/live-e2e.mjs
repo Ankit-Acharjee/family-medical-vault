@@ -16,6 +16,7 @@ import {
   safeLiveResult,
   validateCredentialFile,
   validateLiveEnvironment,
+  isSyntheticFixtureName,
 } from '../e2e/live-policy.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -278,11 +279,7 @@ export async function signInAndCheck(
     );
     if (
       !Array.isArray(trash.documents) ||
-      trash.documents.some(
-        (d) =>
-          typeof d.title !== 'string' ||
-          !/^FMV_E2E_[a-f0-9]{32}\.pdf$/.test(d.title),
-      )
+      trash.documents.some((d) => !isSyntheticFixtureName(d.title))
     )
       throw Error();
   } catch (failure) {
@@ -589,7 +586,9 @@ export async function main(args = process.argv.slice(2), flow = null) {
       recipientPage,
       baseURL: config.baseURL,
       patientName: config.profileName,
-      fixture: createSyntheticDocument(randomBytes(16).toString('hex')),
+      fixture: flow?.createFixture
+        ? await flow.createFixture(ownerPage, randomBytes(16).toString('hex'))
+        : createSyntheticDocument(randomBytes(16).toString('hex')),
       onStep: (step) => {
         if (step !== steps[completed.length]) throw Error('LIVE_STEP_ORDER');
         completed.push(step);

@@ -20,6 +20,12 @@ const credentialKeys = new Set([
   'FMV_E2E_OWNER_EMAIL',
   'FMV_E2E_OWNER_PASSWORD',
 ]);
+/** Accept only generated nonmedical fixture names in the dedicated test profile. */
+export function isSyntheticFixtureName(name) {
+  return (
+    typeof name === 'string' && /^FMV_E2E_[a-f0-9]{32}\.(?:pdf|png)$/.test(name)
+  );
+}
 export function parseLiveArgs(args) {
   if (
     !Array.isArray(args) ||

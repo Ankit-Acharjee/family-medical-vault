@@ -12,7 +12,7 @@ No clinical data, clinical confirmation, metadata suggestion, permission grant, 
 
 ## Approval boundary
 
-Preparation and local synthetic checks are authorized. A new hosted original and saved snapshot are separate hosted writes under AGENTS.md; request explicit approval before executing this proposed journey. The completed PDF approval does not authorize this image upload. No credential setup is needed from the user.
+The user explicitly approved this bounded image journey with “go ahead” after the PDF result and exact OCR hosted-write question on 8 December 2026. Approval covers this one image, local OCR, unverified save/search, integrity, final Trash and session cleanup. Do not ask again for this scope; no unrelated hosted writes are authorized. No credential setup is needed from the user.
 
 ## Completion evidence
 

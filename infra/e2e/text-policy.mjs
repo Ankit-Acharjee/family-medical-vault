@@ -9,15 +9,20 @@ export const textSteps = Object.freeze([
   'cleanup',
 ]);
 export const syntheticMarker = 'SYNTHETIC TEST - NO MEDICAL DATA';
-export function savedTextMatches(value, sha) {
+export function savedTextMatches(
+  value,
+  sha,
+  method = 'pdf-text',
+  engineVersion = 'pdfjs-6.5.438',
+) {
   const s = value?.snapshot,
     c = value?.context;
   return (
     !!s &&
     !!c &&
     s.unverified === true &&
-    s.method === 'pdf-text' &&
-    s.engineVersion === 'pdfjs-6.5.438' &&
+    s.method === method &&
+    s.engineVersion === engineVersion &&
     s.sourceSha256 === sha &&
     c.sourceSha256 === sha &&
     s.revision === 1 &&

@@ -19,7 +19,7 @@ import {
 } from '../e2e/text-policy.mjs';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
-export async function textMain(args = process.argv.slice(2)) {
+export async function textMain(args = process.argv.slice(2), variant = null) {
   const mode = parseLiveArgs(args);
   if (mode === 'help') {
     console.log(
@@ -37,11 +37,12 @@ export async function textMain(args = process.argv.slice(2)) {
     owner.email,
   );
   const journal = createPrivateJournal(
-    resolve(root, '.local/live-text-run.json'),
+    resolve(root, variant?.journalName ?? '.local/live-text-run.json'),
   );
   if (mode === 'run') journal.assertFresh();
   return main(args, {
-    scope: 'local-pdf-saved-text',
+    scope: variant?.scope ?? 'local-pdf-saved-text',
+    ...(variant?.createFixture ? { createFixture: variant.createFixture } : {}),
     steps: textSteps,
     validateResult: validateTextResult,
     run: async ({
@@ -103,7 +104,7 @@ export async function textMain(args = process.argv.slice(2)) {
         record = {
           version: 1,
           status: 'started',
-          scope: 'saved-text',
+          scope: variant?.scope ?? 'saved-text',
           ownerPersonId: own.id,
           delegatePersonId: other.id,
           fixtureName: fixture.name,
@@ -227,7 +228,10 @@ export async function textMain(args = process.argv.slice(2)) {
           ) {
             const value = await readJson(ownerPage, path);
             if (
-              !savedTextMatches(value, fixture.sha256) ||
+              !(variant?.savedMatches ?? savedTextMatches)(
+                value,
+                fixture.sha256,
+              ) ||
               value.context.lifecycleVersion !== sourceContext.lifecycleVersion
             )
               throw Error('TEXT_SAVED_SOURCE');
@@ -273,8 +277,10 @@ export async function textMain(args = process.argv.slice(2)) {
           } else throw Error('TEXT_PHASE');
         };
         try {
-          const { runTextJourney } =
-            await import('../../apps/web/e2e-live/text-journey.mjs');
+          const runTextJourney =
+            variant?.runJourney ??
+            (await import('../../apps/web/e2e-live/text-journey.mjs'))
+              .runTextJourney;
           const result = await runTextJourney({
             ownerPage,
             baseURL,
