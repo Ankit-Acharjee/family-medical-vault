@@ -1,0 +1,13 @@
+# Live caregiver permission check
+
+The agent runs this test for you using the two already configured private test accounts. No additional signup, password sharing, provider setup or command is required from you.
+
+This bounded test covers ACCESS-01–05 using the real development app: one synthetic PDF, one document-scoped View-only1h invitation, delegate claim without access, explicit owner approval, preview allowed, Export/Upload/Edit/Manage denied, owner revocation, stale/fresh delegate denial and final Trash. Denied write probes reuse the original upload idempotency key or the exact existing title; they do not need another original or real medical data. No grant, account or source outside these two dedicated profiles is touched.
+
+Operator commands are `pnpm e2e:access --check` (local configuration only) and, after separate hosted-write approval, `pnpm e2e:access --run --confirm-development-writes`. The user approved this scope on8December2026. Existing root `.env`, owner `.local/live-e2e.env` and delegate `.local/live-access-e2e.env` stay private0600 and are consumed only by the supervisor. No screenshots, traces, storage-state exports or raw capabilities/errors are produced. Only step codes, response statuses and booleans are printed.
+
+The runner reuses the owned local services, target/role guards, session setup, shutdown and value-free reporting of the owner-vault runner. Accounts must be distinct with exact FMV E2E OWNER / FMV E2E DELEGATE personal profiles, no active documents, and no pre-existing active caregiver invitations or grants (inactive audit history is retained and excluded from this run's exact selections). The UI driver never changes permissions through a direct API call; the supervisor verifies exact scopes/recipient/expiry and performs explicit denial checks.
+
+An ignored0600 `.local/live-access-run.json` records only generated fixture metadata, source IDs and cleanup progress, **never passwords, cookies, provider tokens or invitation capabilities**. Any existing journal blocks another run, including a completed journal: review/archive it explicitly before a separately intended new run. Failed/uncertain mutations are never automatically replayed. Reconcile the exact recorded fixture/invitation/grant before allowing another upload; do not delete the journal to bypass cleanup. Approved invitations and revoked grant history are retained, originals finish in Trash, and permanent purge is outside this test.
+
+This proves only the checks actually reported by a successful run. It does not prove physical-device rendering, all clinical flows, complete expiry delivery, independent restore protection or whole-app E2E completion.

@@ -22,7 +22,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const privatePath = resolve(root, '.local/live-e2e.env');
 const template =
   'FMV_E2E_OWNER_EMAIL=replace_with_dedicated_verified_test_email\nFMV_E2E_OWNER_PASSWORD=replace_locally_never_paste_in_chat\n';
-async function privateEnvironment(path, optional = false) {
+export async function privateEnvironment(path, optional = false) {
   let info;
   try {
     info = await lstat(path);
@@ -368,7 +368,8 @@ export async function signOut(page, baseURL) {
     return false;
   }
 }
-export async function main(args = process.argv.slice(2)) {
+export async function main(args = process.argv.slice(2), flow = null) {
+  const steps = flow?.steps ?? liveSteps;
   let mode;
   try {
     mode = parseLiveArgs(args);
@@ -477,7 +478,7 @@ export async function main(args = process.argv.slice(2)) {
     fixtureMutationAttempted = false,
     cleanupRequired = false;
   const report = {
-    scope: 'owner-vault-anonymous-sharing',
+    scope: flow?.scope ?? 'owner-vault-anonymous-sharing',
     status: 'failed',
     authSessionClosed: false,
     completedSteps: completed,
@@ -583,20 +584,24 @@ export async function main(args = process.argv.slice(2)) {
     stage = 'journey';
     fixtureMutationAttempted = true;
     cleanupRequired = true;
-    const result = await runOwnerJourney({
+    const result = await (flow?.run ?? runOwnerJourney)({
       ownerPage,
       recipientPage,
       baseURL: config.baseURL,
       patientName: config.profileName,
       fixture: createSyntheticDocument(randomBytes(16).toString('hex')),
       onStep: (step) => {
-        if (step !== liveSteps[completed.length])
-          throw Error('LIVE_STEP_ORDER');
+        if (step !== steps[completed.length]) throw Error('LIVE_STEP_ORDER');
         completed.push(step);
         console.log(JSON.stringify({ step, status: 'passed' }));
       },
     });
-    if (!safeLiveResult(result, completed)) throw Error('LIVE_RESULT');
+    if (!(flow?.validateResult ?? safeLiveResult)(result, completed))
+      throw Error('LIVE_RESULT');
+    if (flow) {
+      report.grantRevoked = result.grantRevoked === true;
+      report.delegateSessionClosed = result.delegateSessionClosed === true;
+    }
     cleanupRequired = false;
     report.status = 'passed';
     report.leftInTrash = true;
@@ -626,7 +631,7 @@ export async function main(args = process.argv.slice(2)) {
         report.loginHttpStatus = e.loginStatus;
     }
     if (stage === 'journey') {
-      const step = ['select_patient', ...liveSteps].find(
+      const step = ['select_patient', ...steps].find(
         (code) => e?.message === `LIVE_STEP_${code}`,
       );
       if (step) report.failureStep = step;
