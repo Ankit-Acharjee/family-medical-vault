@@ -1,0 +1,9 @@
+# Live two-account baseline — 8 December 2026
+
+The user authorized registration/profile setup for a separate test address. They then reported an otp_expired callback and local connection refusal. No new verification email, password reset, administrative bypass or provider configuration change was needed: verified login through the actual app succeeded. Normal account onboarding created FMV E2E DELEGATE with HTTP200. A strong generated credential remains only in ignored0600 local configuration; opaque provisioning cookies and temporary setup scripts were removed.
+
+Using two isolated ephemeral Chrome contexts against development Supabase/API, both dedicated accounts successfully read their own profiles/vaults. Profile IDs differed, neither patient roster listed the other, and both cross-patient document-list requests returned404. This establishes this bounded private-by-default baseline only; it does not establish caregiver grants, View/Export separation, expiry or revocation. No grant, invitation, new document or clinical record was created. Existing synthetic originals were not modified.
+
+Both app sessions explicitly signed out and subsequent account reads returned401. Test API/frontend/browser stopped, no cookies/storage state/screenshots/traces exported. Provider-only verification diagnostics earlier had successful login with unsuccessful provider-session-close transport attempts; no token was persisted/printed, but do not claim all provider sessions globally revoked. No global logout was performed.
+
+No product/backend/schema/dependency change. This is actual live operational evidence, not a new unit-test count. Existing owner/anonymous11-step acceptance remains passed; whole-app E2E and independent restore protection remain unverified. Next is the narrowly scoped invitation/approval/View-only/revocation slice in live-access-acceptance-plan.md, requiring separate hosted-write approval.
