@@ -44,7 +44,7 @@ export async function textMain(args = process.argv.slice(2), variant = null) {
     scope: variant?.scope ?? 'local-pdf-saved-text',
     ...(variant?.createFixture ? { createFixture: variant.createFixture } : {}),
     steps: textSteps,
-    validateResult: validateTextResult,
+    validateResult: variant?.validateResult ?? validateTextResult,
     run: async ({
       ownerPage,
       recipientPage: delegatePage,

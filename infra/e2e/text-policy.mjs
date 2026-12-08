@@ -14,6 +14,7 @@ export function savedTextMatches(
   sha,
   method = 'pdf-text',
   engineVersion = 'pdfjs-6.5.438',
+  partialReason = null,
 ) {
   const s = value?.snapshot,
     c = value?.context;
@@ -27,8 +28,8 @@ export function savedTextMatches(
     c.sourceSha256 === sha &&
     s.revision === 1 &&
     c.revision === 1 &&
-    s.partial === false &&
-    s.partialReason === null &&
+    s.partial === (partialReason !== null) &&
+    s.partialReason === partialReason &&
     s.downsized === false &&
     Array.isArray(s.pages) &&
     s.pages.length === 1 &&

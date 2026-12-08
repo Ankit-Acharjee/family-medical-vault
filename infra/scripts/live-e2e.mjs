@@ -605,6 +605,7 @@ export async function main(args = process.argv.slice(2), flow = null) {
         'contentSearchVerified',
         'localProcessingOnly',
         'originalIntegrityVerified',
+        'embeddedTextAbsent',
       ]) {
         if (typeof result[key] === 'boolean') report[key] = result[key];
       }

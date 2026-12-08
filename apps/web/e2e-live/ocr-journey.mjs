@@ -33,7 +33,14 @@ function classifyFailure(error) {
     : 'failed';
 }
 
-function validateInputs({ ownerPage, baseURL, fixture, inspect, onStep }) {
+function validateInputs({
+  ownerPage,
+  baseURL,
+  fixture,
+  inspect,
+  onStep,
+  scannedPdf,
+}) {
   if (
     !ownerPage ||
     typeof ownerPage.goto !== 'function' ||
@@ -44,10 +51,15 @@ function validateInputs({ ownerPage, baseURL, fixture, inspect, onStep }) {
   if (typeof inspect !== 'function') return false;
   if (onStep !== undefined && typeof onStep !== 'function') return false;
   if (!fixture || typeof fixture !== 'object') return false;
-  if (typeof fixture.name !== 'string' || !FIXTURE_NAME_RE.test(fixture.name))
+  if (typeof scannedPdf !== 'boolean') return false;
+  const namePattern = scannedPdf
+    ? /^FMV_E2E_[0-9a-fA-F]{32}\.pdf$/
+    : FIXTURE_NAME_RE;
+  if (typeof fixture.name !== 'string' || !namePattern.test(fixture.name))
     return false;
   if (fixture.name.includes(MARKER)) return false;
-  if (fixture.mimeType !== 'image/png') return false;
+  if (fixture.mimeType !== (scannedPdf ? 'application/pdf' : 'image/png'))
+    return false;
   const hasBytes =
     Buffer.isBuffer(fixture.buffer) || fixture.buffer instanceof Uint8Array;
   if (!hasBytes || fixture.buffer.byteLength === 0) return false;
@@ -80,8 +92,18 @@ export async function runOcrJourney({
   fixture,
   inspect,
   onStep,
+  scannedPdf = false,
 }) {
-  if (!validateInputs({ ownerPage, baseURL, fixture, inspect, onStep })) {
+  if (
+    !validateInputs({
+      ownerPage,
+      baseURL,
+      fixture,
+      inspect,
+      onStep,
+      scannedPdf,
+    })
+  ) {
     throw createStepError('init', {
       cleanupRequired: false,
       leftInTrash: false,
@@ -95,6 +117,7 @@ export async function runOcrJourney({
   let savedTextVerified = false;
   let contentSearchVerified = false;
   let originalIntegrityVerified = false;
+  let embeddedTextAbsent = false;
 
   const previewBtn = ownerPage.getByRole('button', {
     name: `Preview ${fixture.name}`,
@@ -145,6 +168,26 @@ export async function runOcrJourney({
     });
 
     await runStep('extract', async () => {
+      if (scannedPdf) {
+        await ownerPage
+          .getByRole('button', {
+            name: `Extract text ${fixture.name}`,
+            exact: true,
+          })
+          .click();
+        const embedded = ownerPage.getByRole('dialog', {
+          name: 'Extracted text',
+          exact: true,
+        });
+        await expect(embedded).toBeVisible();
+        await expect(embedded).toContainText('No embedded text found.');
+        embeddedTextAbsent = true;
+        await embedded
+          .getByRole('button', { name: 'Close dialog', exact: true })
+          .click();
+        await expect(embedded).toBeHidden();
+      }
+
       await ownerPage
         .getByRole('button', {
           name: `Recognize text (OCR) ${fixture.name}`,
@@ -156,6 +199,16 @@ export async function runOcrJourney({
         exact: true,
       });
       await expect(extractedDialog).toBeVisible();
+      if (scannedPdf) {
+        await expect(
+          extractedDialog.getByLabel('Page number', { exact: true }),
+        ).toHaveValue('1');
+        await expect(
+          extractedDialog.getByLabel('Recognize a page range (up to 5 pages)', {
+            exact: true,
+          }),
+        ).not.toBeChecked();
+      }
       await extractedDialog
         .getByRole('button', { name: 'Start OCR', exact: true })
         .click();
@@ -245,6 +298,7 @@ export async function runOcrJourney({
       savedTextVerified,
       contentSearchVerified,
       originalIntegrityVerified,
+      ...(scannedPdf ? { embeddedTextAbsent } : {}),
     };
   } catch (error) {
     await closeOpenDialogs(ownerPage);

@@ -38,7 +38,9 @@ export async function readExtractionContext(
   const controller = new AbortController();
   const cancel = () => controller.abort();
   signal.addEventListener('abort', cancel, { once: true });
-  const deadline = window.setTimeout(cancel, 3000);
+  // A valid development/remote database response can exceed three seconds.
+  // Stay bounded and capture this context before reading original bytes.
+  const deadline = window.setTimeout(cancel, 10_000);
   try {
     signal.throwIfAborted();
     const response = await fetch(`${path}/context`, {

@@ -1,0 +1,9 @@
+# Next essential acceptance: authorized caregiver Edit and Export
+
+Requirements ACCESS-03/04/05: existing View-only acceptance proves other rights are denied, but does not prove explicitly authorized caregivers can edit/download and then lose access on revocation.
+
+Proposed bounded hosted test: one harmless generated PDF in the dedicated owner profile; one exact-document, one-hour invitation for the existing dedicated delegate granting View, Edit and Export only. Link claim alone must still grant nothing; owner explicitly approves. Delegate then previews, downloads actual bytes for SHA comparison, and changes only the display title through existing UI. Verify original filename/source bytes remain unchanged. Upload and Manage remain excluded and denied, using read-only or unchanged/idempotent probes rather than creating another file/grant. Revoke the exact grant; verify stale UI clearing and fresh read/download denial; move only the fixture to Trash; sign out both accounts.
+
+No patient-wide grant, new account, clinical data, clinical confirmation, public link, permanent deletion, schema or provider change. Invitation/grant audit history remains; original stays recoverable in Trash. Separate private metadata-only journal blocks uncertain replay; never create another invitation/upload to hide an unknown outcome. Reuse the established real-service runner and UI helpers and independently verify exact recipient/actions/scope/expiry.
+
+Preparation is authorized. This new original and explicitly approved temporary document grant require separate hosted-write approval under AGENTS.md; the scanned-PDF OCR approval does not authorize them. No new credential setup is needed. One tested scope does not establish every permission combination, hourly expiry waiting, physical-device acceptance, independent restore protection or whole-app completion.

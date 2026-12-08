@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { createHash } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import {
   extractLabFields,
   extractDiagnosisFields,
@@ -101,6 +102,7 @@ async function setup(
     canVerify?: boolean;
     history?: boolean;
     comparison?: 'pdf' | 'png' | 'pdf-pages';
+    contextDelayMs?: number;
   } = {},
 ) {
   const pngFixture =
@@ -322,11 +324,15 @@ async function setup(
   });
   await page.route(
     '**/api/patients/*/documents/*/extraction/context',
-    (route) => {
+    async (route) => {
       contexts++;
-      return mode === 'metadata-failed'
-        ? route.fulfill({ status: 503 })
-        : route.fulfill({ json: { context: context() } });
+      if (options.contextDelayMs) await delay(options.contextDelayMs);
+      if (mode === 'metadata-held') await gate;
+      await (
+        mode === 'metadata-failed'
+          ? route.fulfill({ status: 503 })
+          : route.fulfill({ json: { context: context() } })
+      ).catch(() => {});
     },
   );
   await page.route(
@@ -1052,6 +1058,64 @@ test('optional context failure cannot prevent local extraction or original acces
   expect(api.writes).toEqual([]);
   await page.keyboard.press('Escape');
   await expect(action(page, 'Preview')).toBeEnabled();
+});
+test('slow valid context preserves source-bound saving without fetching original early', async ({
+  page,
+}) => {
+  test.setTimeout(45_000);
+  const api = await setup(page, { contextDelayMs: 4500 });
+  await action(page, 'Extract text').click();
+  await expect.poll(() => api.counts().contexts).toBeGreaterThan(0);
+  expect(api.counts().previews).toBe(0);
+  await expect(local(page)).toContainText(text, { timeout: 20_000 });
+  const save = local(page).getByRole('button', {
+    name: 'Save text',
+    exact: true,
+  });
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(local(page)).toContainText('Unverified text saved');
+  expect(api.writes).toHaveLength(1);
+  const body = JSON.parse(api.writes[0]!);
+  expect(body.expectedRevision).toBe(0);
+  expect(body.lifecycleVersion).toBe(0);
+  expect(body.sourceSha256).toBe('a'.repeat(64));
+  expect(api.counts().previews).toBe(1);
+});
+test('hanging optional context still permits cold local extraction without any save write', async ({
+  page,
+}) => {
+  test.setTimeout(45_000);
+  const api = await setup(page);
+  api.mode('metadata-held');
+  try {
+    await action(page, 'Extract text').click();
+    await expect(local(page)).toContainText(text, { timeout: 25_000 });
+    await expect(local(page)).toContainText('Saving is unavailable');
+    await expect(
+      local(page).getByRole('button', { name: 'Save text', exact: true }),
+    ).toBeDisabled();
+    expect(api.counts().previews).toBe(1);
+    expect(api.writes).toEqual([]);
+    await page.keyboard.press('Escape');
+    await expect(action(page, 'Preview')).toBeEnabled();
+  } finally {
+    api.release();
+  }
+});
+test('closing during a pending context does not fetch original or create a stale save', async ({
+  page,
+}) => {
+  const api = await setup(page);
+  api.mode('metadata-held');
+  await action(page, 'Extract text').click();
+  await expect.poll(() => api.counts().contexts).toBeGreaterThan(0);
+  await page.keyboard.press('Escape');
+  await expect(local(page)).toHaveCount(0);
+  api.release();
+  await expect(action(page, 'Extract text')).toBeFocused();
+  expect(api.counts().previews).toBe(0);
+  expect(api.writes).toEqual([]);
 });
 test('empty saved text does not trigger extraction', async ({ page }) => {
   const api = await setup(page);
