@@ -1,0 +1,52 @@
+export const textSteps = Object.freeze([
+  'upload',
+  'not_indexed',
+  'extract',
+  'save',
+  'reopen',
+  'search',
+  'original_integrity',
+  'cleanup',
+]);
+export const syntheticMarker = 'SYNTHETIC TEST - NO MEDICAL DATA';
+export function savedTextMatches(value, sha) {
+  const s = value?.snapshot,
+    c = value?.context;
+  return (
+    !!s &&
+    !!c &&
+    s.unverified === true &&
+    s.method === 'pdf-text' &&
+    s.engineVersion === 'pdfjs-6.5.438' &&
+    s.sourceSha256 === sha &&
+    c.sourceSha256 === sha &&
+    s.revision === 1 &&
+    c.revision === 1 &&
+    s.partial === false &&
+    s.partialReason === null &&
+    s.downsized === false &&
+    Array.isArray(s.pages) &&
+    s.pages.length === 1 &&
+    s.pages[0].page === 1 &&
+    typeof s.pages[0].text === 'string' &&
+    s.pages[0].text.includes(syntheticMarker)
+  );
+}
+export function validateTextResult(value, completed) {
+  return (
+    !!value &&
+    value.cleanupRequired === false &&
+    value.leftInTrash === true &&
+    value.savedTextVerified === true &&
+    value.contentSearchVerified === true &&
+    value.originalIntegrityVerified === true &&
+    value.delegateSessionClosed === true &&
+    value.localProcessingOnly === true &&
+    [value.completedSteps, completed].every(
+      (s) =>
+        Array.isArray(s) &&
+        s.length === textSteps.length &&
+        s.every((v, i) => v === textSteps[i]),
+    )
+  );
+}

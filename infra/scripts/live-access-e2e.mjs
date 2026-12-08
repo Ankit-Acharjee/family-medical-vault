@@ -2,7 +2,7 @@ import process from 'node:process';
 import console from 'node:console';
 import { fileURLToPath, pathToFileURL, URL, URLSearchParams } from 'node:url';
 import { resolve } from 'node:path';
-import { existsSync, writeFileSync, renameSync, lstatSync } from 'node:fs';
+import { createPrivateJournal } from '../e2e/private-journal.mjs';
 import {
   main,
   privateEnvironment,
@@ -22,21 +22,9 @@ import {
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const journalPath = resolve(root, '.local/live-access-run.json');
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
-function saveJournal(value) {
-  if (existsSync(journalPath)) {
-    const s = lstatSync(journalPath);
-    if (
-      !s.isFile() ||
-      s.isSymbolicLink() ||
-      (s.mode & 0o077) !== 0 ||
-      (process.getuid && s.uid !== process.getuid())
-    )
-      throw Error('ACCESS_PRIVATE_JOURNAL');
-  }
-  const temp = journalPath + '.new';
-  writeFileSync(temp, JSON.stringify(value), { flag: 'wx', mode: 0o600 });
-  renameSync(temp, journalPath);
-}
+const accessJournal = createPrivateJournal(journalPath);
+const saveJournal = accessJournal.write;
+
 export async function accessMain(args = process.argv.slice(2)) {
   const mode = parseLiveArgs(args);
   if (mode === 'help') {
@@ -55,12 +43,8 @@ export async function accessMain(args = process.argv.slice(2)) {
     ownerCredentials.email,
   );
   // This file never contains a capability, credential, original file body or provider token.
-  if (
-    mode === 'run' &&
-    (existsSync(journalPath) || existsSync(journalPath + '.new'))
-  ) {
-    throw Error('ACCESS_PRIOR_RUN_REQUIRES_REVIEW');
-  }
+  if (mode === 'run') accessJournal.assertFresh();
+
   return main(args, {
     scope: 'two-account-document-view',
     steps: accessSteps,

@@ -599,8 +599,16 @@ export async function main(args = process.argv.slice(2), flow = null) {
     if (!(flow?.validateResult ?? safeLiveResult)(result, completed))
       throw Error('LIVE_RESULT');
     if (flow) {
-      report.grantRevoked = result.grantRevoked === true;
-      report.delegateSessionClosed = result.delegateSessionClosed === true;
+      for (const key of [
+        'grantRevoked',
+        'delegateSessionClosed',
+        'savedTextVerified',
+        'contentSearchVerified',
+        'localProcessingOnly',
+        'originalIntegrityVerified',
+      ]) {
+        if (typeof result[key] === 'boolean') report[key] = result[key];
+      }
     }
     cleanupRequired = false;
     report.status = 'passed';

@@ -31,7 +31,11 @@ function validateCapabilityUrl(rawUrl, expectedOrigin) {
   return parsed.href;
 }
 
-async function downloadAndVerifySha256(page, triggerButton, expectedSha256) {
+export async function downloadAndVerifySha256(
+  page,
+  triggerButton,
+  expectedSha256,
+) {
   const [download] = await Promise.all([
     page.waitForEvent('download', { timeout: 20000 }),
     triggerButton.click(),
@@ -64,7 +68,7 @@ async function downloadAndVerifySha256(page, triggerButton, expectedSha256) {
   if (verificationFailure) throw verificationFailure;
 }
 
-async function moveFixtureToTrash(page, fixtureName) {
+export async function moveFixtureToTrash(page, fixtureName) {
   const moveButton = page.getByRole('button', {
     name: `Move to Trash ${fixtureName}`,
     exact: true,

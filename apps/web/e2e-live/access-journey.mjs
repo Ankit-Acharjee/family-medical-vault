@@ -39,7 +39,7 @@ async function closeOpenDialogs(page) {
   }
 }
 
-async function ensurePatientSelected(page, patientName) {
+export async function ensurePatientSelected(page, patientName) {
   const pickerBtn = page.getByRole('button', { name: /^Select patient:/ });
   await expect(pickerBtn).toBeVisible();
   const text = (await pickerBtn.textContent()) || '';

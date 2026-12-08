@@ -34,7 +34,8 @@
     "test:security": "node --test infra/ci/test/*.test.mjs",
     "ci:runtime": "node infra/ci/runtime-smoke.mjs",
     "e2e:live": "node infra/scripts/live-e2e.mjs",
-    "e2e:access": "node infra/scripts/live-access-e2e.mjs"
+    "e2e:access": "node infra/scripts/live-access-e2e.mjs",
+    "e2e:text": "node infra/scripts/live-text-e2e.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
