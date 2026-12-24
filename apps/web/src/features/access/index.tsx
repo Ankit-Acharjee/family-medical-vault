@@ -2,6 +2,7 @@ import { AccessActivityEntry } from '../activity/AccessActivityEntry';
 import { ActivationIssuerEntry } from '../activation/ActivationIssuerEntry';
 import { EmergencyProfileEntry } from '../emergency/EmergencyProfileEntry';
 import { useEffect, useRef, useState } from 'react';
+import { ShieldCheck, UserRound } from 'lucide-react';
 import { permissionActions } from '@fmv/contracts';
 import type {
   AccessLinkResult,
@@ -113,12 +114,14 @@ function validList(value: unknown): value is FamilyAccessResult {
 export function FamilyAccessPanel() {
   const { selectedPatient } = usePatientContext();
   return (
-    <>
-      <AccessActivityEntry />
-      <EmergencyProfileEntry />
-      <ActivationIssuerEntry />
+    <div className="stack stack--loose">
+      <div className="tool-row">
+        <AccessActivityEntry />
+        <EmergencyProfileEntry />
+        <ActivationIssuerEntry />
+      </div>
       <FamilyAccessContent key={selectedPatient?.id ?? 'no-patient'} />
-    </>
+    </div>
   );
 }
 
@@ -337,105 +340,129 @@ function FamilyAccessContent() {
   }
   const refresh = () => setRevision((n) => n + 1);
   return (
-    <section aria-label="Family access">
-      <p>
-        {selectedPatient
-          ? `Patient: ${selectedPatient.displayName}`
-          : 'Select a patient to manage their access.'}
-      </p>
-      <p>
-        Opening a link does not grant access. A patient or authorized manager
-        must explicitly approve it.
-      </p>
-      {!selectedPatient && requestCode && (
-        <p>
-          Select the patient, then reopen the original request link to review
-          it.
+    <section aria-label="Family access" className="stack stack--loose">
+      <div className="stack">
+        <p className="page-toolbar__context">
+          <UserRound size={18} aria-hidden="true" />
+          {selectedPatient
+            ? `Patient: ${selectedPatient.displayName}`
+            : 'Select a patient to manage their access.'}
         </p>
-      )}
-      <label htmlFor="invite-code">Invitation code</label>
-      <input
-        id="invite-code"
-        value={inviteCode}
-        onChange={(e) => {
-          setInviteCode(e.target.value);
-          setInspection(null);
-        }}
-        autoComplete="off"
-      />
-      <Button
-        disabled={busy || !tokenPattern.test(inviteCode)}
-        onClick={() => inspect(inviteCode, 'invitation')}
-      >
-        Review invitation
-      </Button>
-      <Button
-        disabled={
-          busy ||
-          inspection?.kind !== 'invitation' ||
-          inspection.token !== inviteCode
-        }
-        onClick={() =>
-          void post('/api/access/claim', { token: inviteCode }, (value) => {
-            if (
-              !record(value) ||
-              typeof value.id !== 'string' ||
-              value.state !== 'claimed'
-            )
-              throw new Error();
-            setInviteCode('');
-            setInspection(null);
-            setStatus('Invitation claimed. Access requires manager approval.');
-          })
-        }
-      >
-        Claim invitation
-      </Button>
-      {canManage && patientId && (
-        <>
-          <label htmlFor="request-code">Caregiver request code</label>
-          <input
-            id="request-code"
-            value={requestCode}
-            onChange={(e) => {
-              setRequestCode(e.target.value);
-              setInspection(null);
-            }}
-            autoComplete="off"
-          />
-          <Button
-            disabled={busy || !tokenPattern.test(requestCode)}
-            onClick={() => inspect(requestCode, 'request')}
-          >
-            Review request
-          </Button>
-          <Button
-            disabled={
-              busy ||
-              inspection?.kind !== 'request' ||
-              inspection.token !== requestCode ||
-              !inspection.requesterPersonId
-            }
-            onClick={() =>
-              void post(
-                `${patientPath(patientId)}/requests/approve`,
-                { token: requestCode },
-                () => {
-                  setRequestCode('');
+        <p className="inline-note" data-tone="info">
+          <ShieldCheck size={18} aria-hidden="true" className="text-primary" />
+          Opening a link does not grant access. A patient or authorized manager
+          must explicitly approve it.
+        </p>
+        {!selectedPatient && requestCode && (
+          <p className="inline-note" data-tone="warning">
+            Select the patient, then reopen the original request link to review
+            it.
+          </p>
+        )}
+      </div>
+      <div className="grid min-w-0 gap-4 lg:grid-cols-2">
+        <div className="panel content-start">
+          <div className="field">
+            <label htmlFor="invite-code">Invitation code</label>
+            <input
+              id="invite-code"
+              value={inviteCode}
+              onChange={(e) => {
+                setInviteCode(e.target.value);
+                setInspection(null);
+              }}
+              autoComplete="off"
+            />
+          </div>
+          <div className="action-row">
+            <Button
+              variant="outline"
+              disabled={busy || !tokenPattern.test(inviteCode)}
+              onClick={() => inspect(inviteCode, 'invitation')}
+            >
+              Review invitation
+            </Button>
+            <Button
+              disabled={
+                busy ||
+                inspection?.kind !== 'invitation' ||
+                inspection.token !== inviteCode
+              }
+              onClick={() =>
+                void post(
+                  '/api/access/claim',
+                  { token: inviteCode },
+                  (value) => {
+                    if (
+                      !record(value) ||
+                      typeof value.id !== 'string' ||
+                      value.state !== 'claimed'
+                    )
+                      throw new Error();
+                    setInviteCode('');
+                    setInspection(null);
+                    setStatus(
+                      'Invitation claimed. Access requires manager approval.',
+                    );
+                  },
+                )
+              }
+            >
+              Claim invitation
+            </Button>
+          </div>
+        </div>
+        {canManage && patientId && (
+          <div className="panel content-start">
+            <div className="field">
+              <label htmlFor="request-code">Caregiver request code</label>
+              <input
+                id="request-code"
+                value={requestCode}
+                onChange={(e) => {
+                  setRequestCode(e.target.value);
                   setInspection(null);
-                  setStatus('Request approved.');
-                  refresh();
-                },
-              )
-            }
-          >
-            Approve request
-          </Button>
-        </>
-      )}
+                }}
+                autoComplete="off"
+              />
+            </div>
+            <div className="action-row">
+              <Button
+                variant="outline"
+                disabled={busy || !tokenPattern.test(requestCode)}
+                onClick={() => inspect(requestCode, 'request')}
+              >
+                Review request
+              </Button>
+              <Button
+                disabled={
+                  busy ||
+                  inspection?.kind !== 'request' ||
+                  inspection.token !== requestCode ||
+                  !inspection.requesterPersonId
+                }
+                onClick={() =>
+                  void post(
+                    `${patientPath(patientId)}/requests/approve`,
+                    { token: requestCode },
+                    () => {
+                      setRequestCode('');
+                      setInspection(null);
+                      setStatus('Request approved.');
+                      refresh();
+                    },
+                  )
+                }
+              >
+                Approve request
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
       {inspection && (
-        <div>
-          <p>
+        <div className="inline-note inline-note--stack" data-tone="info">
+          <p className="text-foreground">
             Review {inspection.kind}:{' '}
             {inspection.requesterName ?? 'Name unavailable'}; Person ID:{' '}
             {inspection.requesterPersonId ?? 'unavailable'}; rights:{' '}
@@ -448,119 +475,148 @@ function FamilyAccessContent() {
           </p>
         </div>
       )}
-      <fieldset disabled={busy}>
+      <fieldset disabled={busy} className="form-fieldset">
         <legend>Proposed rights</legend>
-        {permissionActions.map((a) => (
-          <label key={a}>
-            <input
-              type="checkbox"
-              checked={chosen.includes(a)}
-              onChange={(e) =>
-                setChosen((old) =>
-                  e.target.checked ? [...old, a] : old.filter((v) => v !== a),
-                )
-              }
-            />{' '}
-            {a}
-          </label>
-        ))}
-        <label htmlFor="access-scope">Scope</label>
-        <select
-          id="access-scope"
-          value={kind}
-          onChange={(e) => {
-            setKind(e.target.value as typeof kind);
-            setScopeId('');
-          }}
-        >
-          <option value="patient">Whole patient</option>
-          <option value="category">Category</option>
-          <option value="document">Document</option>
-        </select>
-        {kind !== 'patient' && (
-          <>
-            <label htmlFor="scope-id">
-              {kind === 'category' ? 'Category ID' : 'Document ID'}
+        <div className="check-group">
+          {permissionActions.map((a) => (
+            <label key={a} className="check-chip">
+              <input
+                type="checkbox"
+                checked={chosen.includes(a)}
+                onChange={(e) =>
+                  setChosen((old) =>
+                    e.target.checked ? [...old, a] : old.filter((v) => v !== a),
+                  )
+                }
+              />
+              {a}
             </label>
+          ))}
+        </div>
+        <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="field">
+            <label htmlFor="access-scope">Scope</label>
+            <select
+              id="access-scope"
+              value={kind}
+              onChange={(e) => {
+                setKind(e.target.value as typeof kind);
+                setScopeId('');
+              }}
+            >
+              <option value="patient">Whole patient</option>
+              <option value="category">Category</option>
+              <option value="document">Document</option>
+            </select>
+          </div>
+          {kind !== 'patient' && (
+            <div className="field">
+              <label htmlFor="scope-id">
+                {kind === 'category' ? 'Category ID' : 'Document ID'}
+              </label>
+              <input
+                id="scope-id"
+                value={scopeId}
+                onChange={(e) => setScopeId(e.target.value)}
+              />
+            </div>
+          )}
+          <div className="field">
+            <label htmlFor="expiry-hours">Expires after hours (1–168)</label>
             <input
-              id="scope-id"
-              value={scopeId}
-              onChange={(e) => setScopeId(e.target.value)}
+              id="expiry-hours"
+              type="number"
+              min="1"
+              max="168"
+              value={hours}
+              onChange={(e) => setHours(e.target.value)}
             />
-          </>
-        )}
-        <label htmlFor="expiry-hours">Expires after hours (1–168)</label>
-        <input
-          id="expiry-hours"
-          type="number"
-          min="1"
-          max="168"
-          value={hours}
-          onChange={(e) => setHours(e.target.value)}
-        />
-        <p>
+          </div>
+        </div>
+        <p className="muted-copy">
           Rights: {chosen.length ? chosen.join(', ') : 'none selected'}. Scope:{' '}
           {kind === 'patient'
             ? 'whole patient'
             : `${kind} ${scopeId || '(ID required)'}`}
           . Expires after {hours} hours.
         </p>
-        <Button onClick={() => createLink('request')}>
-          Create caregiver request
-        </Button>
-        {canManage && patientId && (
-          <Button onClick={() => createLink('invite')}>
-            Create invitation
+        <div className="action-row">
+          <Button
+            variant={canManage && patientId ? 'outline' : 'default'}
+            onClick={() => createLink('request')}
+          >
+            Create caregiver request
           </Button>
-        )}
+          {canManage && patientId && (
+            <Button onClick={() => createLink('invite')}>
+              Create invitation
+            </Button>
+          )}
+        </div>
       </fieldset>
       {link && (
-        <div>
-          <p>
+        <div className="panel">
+          <p className="muted-copy">
             Link expires at {link.value.expiresAt}. Share it only with the
             intended person.
           </p>
-          <label htmlFor="access-link">Secure {link.kind} link</label>
-          <input
-            id="access-link"
-            readOnly
-            value={`${window.location.origin}${window.location.pathname}#family-access?${link.kind}=${encodeURIComponent(link.value.token)}`}
-          />
-          <Button
-            onClick={() => {
-              void navigator.clipboard
-                .writeText(
-                  `${window.location.origin}${window.location.pathname}#family-access?${link.kind}=${encodeURIComponent(link.value.token)}`,
-                )
-                .then(() => setStatus('Link copied.'))
-                .catch(() => setError('Copy the link from the field.'));
-            }}
-          >
-            Copy link
-          </Button>
+          <div className="field">
+            <label htmlFor="access-link">Secure {link.kind} link</label>
+            <div className="field-row">
+              <input
+                id="access-link"
+                readOnly
+                value={`${window.location.origin}${window.location.pathname}#family-access?${link.kind}=${encodeURIComponent(link.value.token)}`}
+              />
+              <Button
+                onClick={() => {
+                  void navigator.clipboard
+                    .writeText(
+                      `${window.location.origin}${window.location.pathname}#family-access?${link.kind}=${encodeURIComponent(link.value.token)}`,
+                    )
+                    .then(() => setStatus('Link copied.'))
+                    .catch(() => setError('Copy the link from the field.'));
+                }}
+              >
+                Copy link
+              </Button>
+            </div>
+          </div>
         </div>
       )}
-      {status && <p role="status">{status}</p>}
-      {error && <p role="alert">{error}</p>}
+      {status && (
+        <p role="status" className="inline-note" data-tone="success">
+          {status}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="inline-note" data-tone="error">
+          {error}
+        </p>
+      )}
       {canManage && patientId && (
-        <>
-          <h2>Patient access</h2>
-          {loading && <p role="status">Loading access…</p>}
+        <div className="stack">
+          <h2 className="section-title">Patient access</h2>
+          {loading && (
+            <p role="status" className="status-line">
+              Loading access…
+            </p>
+          )}
           {loadError && (
-            <div role="alert">
+            <div role="alert" className="inline-note" data-tone="error">
               <p>{loadError}</p>
               <Button onClick={refresh}>Try again</Button>
             </div>
           )}
           {list?.id === patientId && (
             <>
-              <p>
+              <p className="inline-note" data-tone="warning">
                 Names are not verified legal identity. Confirm the person and
                 Person ID with them through another channel before approval.
               </p>
-              <h3>Invitations</h3>
+              <h3 className="subsection-title">Invitations</h3>
               {list.value.invitations.length ? (
-                <ul>
+                <ul className="item-list">
                   {list.value.invitations.map((invitation) => {
                     const personId =
                       'recipientPersonId' in invitation &&
@@ -569,100 +625,113 @@ function FamilyAccessContent() {
                         ? invitation.recipientPersonId
                         : null;
                     return (
-                      <li key={invitation.id}>
-                        {invitation.state}:{' '}
-                        {invitation.recipientName ?? 'No recipient yet'}; Person
-                        ID: {personId ?? 'unavailable'};{' '}
-                        {invitation.actions.join(', ')};{' '}
-                        {scopeLabel(invitation.scope)}; expires{' '}
-                        {invitation.expiresAt}.{' '}
-                        {invitation.state === 'claimed' && (
-                          <Button
-                            disabled={busy || !personId}
-                            onClick={() =>
-                              void post(
-                                `${patientPath(patientId)}/invitations/${encodeURIComponent(invitation.id)}/approve`,
-                                {},
-                                () => {
-                                  setStatus('Invitation approved.');
-                                  refresh();
-                                },
-                              )
-                            }
-                          >
-                            Approve invitation
-                          </Button>
-                        )}{' '}
-                        {(invitation.state === 'pending' ||
-                          invitation.state === 'claimed') && (
-                          <Button
-                            disabled={busy}
-                            onClick={() =>
-                              void post(
-                                `${patientPath(patientId)}/invitations/${encodeURIComponent(invitation.id)}/revoke`,
-                                {},
-                                () => {
-                                  setStatus('Invitation revoked.');
-                                  refresh();
-                                },
-                              )
-                            }
-                          >
-                            Revoke invitation
-                          </Button>
-                        )}
+                      <li key={invitation.id} className="item-row">
+                        <p className="text-sm leading-[22px]">
+                          {invitation.state}:{' '}
+                          {invitation.recipientName ?? 'No recipient yet'};
+                          Person ID: {personId ?? 'unavailable'};{' '}
+                          {invitation.actions.join(', ')};{' '}
+                          {scopeLabel(invitation.scope)}; expires{' '}
+                          {invitation.expiresAt}.
+                        </p>
+                        <div className="item-row__actions">
+                          {invitation.state === 'claimed' && (
+                            <Button
+                              variant="outline"
+                              disabled={busy || !personId}
+                              onClick={() =>
+                                void post(
+                                  `${patientPath(patientId)}/invitations/${encodeURIComponent(invitation.id)}/approve`,
+                                  {},
+                                  () => {
+                                    setStatus('Invitation approved.');
+                                    refresh();
+                                  },
+                                )
+                              }
+                            >
+                              Approve invitation
+                            </Button>
+                          )}
+                          {(invitation.state === 'pending' ||
+                            invitation.state === 'claimed') && (
+                            <Button
+                              variant="outline"
+                              className="border-destructive text-destructive hover:bg-destructive/10"
+                              disabled={busy}
+                              onClick={() =>
+                                void post(
+                                  `${patientPath(patientId)}/invitations/${encodeURIComponent(invitation.id)}/revoke`,
+                                  {},
+                                  () => {
+                                    setStatus('Invitation revoked.');
+                                    refresh();
+                                  },
+                                )
+                              }
+                            >
+                              Revoke invitation
+                            </Button>
+                          )}
+                        </div>
                       </li>
                     );
                   })}
                 </ul>
               ) : (
-                <p>No invitations.</p>
+                <p className="empty-inline">No invitations.</p>
               )}
-              <h3>Grants</h3>
+              <h3 className="subsection-title">Grants</h3>
               {list.value.grants.length ? (
-                <ul>
+                <ul className="item-list">
                   {list.value.grants.map((grant) => (
-                    <li key={grant.id}>
-                      {'recipientName' in grant &&
-                      typeof grant.recipientName === 'string'
-                        ? grant.recipientName
-                        : `Grant ${grant.id}`}
-                      ; Person ID:{' '}
-                      {'recipientPersonId' in grant &&
-                      typeof grant.recipientPersonId === 'string'
-                        ? grant.recipientPersonId
-                        : 'unavailable'}
-                      ; {grant.actions.join(', ')}; {scopeLabel(grant.scope)};{' '}
-                      {grant.expiresAt
-                        ? `expires ${grant.expiresAt}`
-                        : 'no expiry'}
-                      ; {grant.revokedAt ? 'revoked' : 'not revoked'}.{' '}
-                      {!grant.revokedAt && (
-                        <Button
-                          disabled={busy}
-                          onClick={() =>
-                            void post(
-                              `${patientPath(patientId)}/grants/${encodeURIComponent(grant.id)}/revoke`,
-                              {},
-                              () => {
-                                setStatus('Grant revoked.');
-                                refresh();
-                              },
-                            )
-                          }
-                        >
-                          Revoke grant
-                        </Button>
-                      )}
+                    <li key={grant.id} className="item-row">
+                      <p className="text-sm leading-[22px]">
+                        {'recipientName' in grant &&
+                        typeof grant.recipientName === 'string'
+                          ? grant.recipientName
+                          : `Grant ${grant.id}`}
+                        ; Person ID:{' '}
+                        {'recipientPersonId' in grant &&
+                        typeof grant.recipientPersonId === 'string'
+                          ? grant.recipientPersonId
+                          : 'unavailable'}
+                        ; {grant.actions.join(', ')}; {scopeLabel(grant.scope)};{' '}
+                        {grant.expiresAt
+                          ? `expires ${grant.expiresAt}`
+                          : 'no expiry'}
+                        ; {grant.revokedAt ? 'revoked' : 'not revoked'}.
+                      </p>
+                      <div className="item-row__actions">
+                        {!grant.revokedAt && (
+                          <Button
+                            variant="outline"
+                            className="border-destructive text-destructive hover:bg-destructive/10"
+                            disabled={busy}
+                            onClick={() =>
+                              void post(
+                                `${patientPath(patientId)}/grants/${encodeURIComponent(grant.id)}/revoke`,
+                                {},
+                                () => {
+                                  setStatus('Grant revoked.');
+                                  refresh();
+                                },
+                              )
+                            }
+                          >
+                            Revoke grant
+                          </Button>
+                        )}
+                      </div>
                     </li>
                   ))}
                 </ul>
               ) : (
-                <p>No grants.</p>
+                <p className="empty-inline">No grants.</p>
               )}
             </>
           )}
-        </>
+        </div>
       )}
     </section>
   );

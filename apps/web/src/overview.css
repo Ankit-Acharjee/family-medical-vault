@@ -185,27 +185,7 @@
   margin-top: 24px;
 }
 @media (max-width: 767px) {
-  .overview-screen .topbar {
-    min-height: 76px;
-    padding: 12px 12px;
-    gap: 4px;
-  }
-  .overview-screen .patient-copy {
-    flex: 1 1 auto;
-  }
-  .overview-screen .patient-switcher > svg {
-    flex-shrink: 0;
-  }
-  .overview-screen .patient-switcher {
-    gap: 4px;
-    padding-inline: 0;
-  }
-  .overview-screen .header-actions {
-    gap: 0;
-  }
-  .overview-screen .search-strip {
-    padding: 12px 20px 0;
-  }
+  /* Mobile header and bottom navigation are shared in styles.css. */
   .overview-screen .search-field input {
     background: var(--fmv-surface);
     border-color: var(--fmv-border-strong);
@@ -311,35 +291,8 @@
     padding-top: 16px;
     font-size: 12px;
   }
-  .overview-screen .mobile-nav {
-    padding: 6px 12px calc(6px + env(safe-area-inset-bottom));
-    background: var(--fmv-bg-subtle);
-    border-color: var(--fmv-border-strong);
-    gap: 4px;
-  }
-  .overview-screen .mobile-nav .nav-link {
-    min-height: 52px;
-    padding: 6px 0;
-    gap: 4px;
-    border-radius: 12px;
-  }
-  .overview-screen .mobile-nav .nav-link span {
-    font-size: 12px;
-    line-height: 16px;
-  }
-  .overview-screen .mobile-nav .nav-link[aria-current='page'] {
-    box-shadow: inset 0 0 0 1px
-      color-mix(in srgb, var(--fmv-primary) 24%, transparent);
-  }
 }
 @media (max-width: 359px) {
-  .overview-screen .topbar {
-    padding-inline: 8px;
-  }
-  .overview-screen .upload-button {
-    padding-inline: 8px;
-    gap: 6px;
-  }
   .overview-screen .workspace main {
     padding-inline: 16px;
   }

@@ -138,7 +138,7 @@ export function RecentDocuments({
               <div className="min-w-0 flex-1">
                 <Button
                   variant="ghost"
-                  className="h-auto w-full justify-start px-0 py-2 text-left whitespace-normal [overflow-wrap:anywhere]"
+                  className="h-auto w-full justify-start px-0 py-2 text-left font-semibold whitespace-normal underline-offset-4 [overflow-wrap:anywhere] hover:bg-transparent hover:text-[var(--fmv-primary-strong)] hover:underline"
                   aria-label={`${row.canView ? 'Open' : 'View in Documents'} ${row.title}`}
                   onClick={() => {
                     if (!loading && selectedPatient === current.patient)

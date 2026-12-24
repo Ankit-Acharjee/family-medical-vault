@@ -208,7 +208,7 @@ export function ManagedProfileForm({
   const locked =
     phase === 'pending' || phase === 'uncertain' || phase === 'checking';
   return (
-    <div className="my-3 space-y-3 rounded-xl border border-border bg-muted/30 p-3">
+    <div className="space-y-3 rounded-xl border border-border bg-muted p-4">
       {notice && (
         <p
           role={

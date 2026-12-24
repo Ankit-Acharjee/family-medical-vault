@@ -144,26 +144,29 @@ function MedicationSurface({
     list.reload();
   };
   return (
-    <section aria-label="Recorded medications" className="min-w-0 space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="text-sm text-muted-foreground">
+    <section
+      aria-label="Recorded medications"
+      className="min-w-0 space-y-4 sm:space-y-5"
+    >
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
             Patient: {patient.displayName}
           </p>
           <h2
             ref={heading}
             tabIndex={-1}
-            className="mt-1 text-xl font-semibold focus-visible:outline-2 focus-visible:outline-ring"
+            className="mt-0.5 text-lg font-semibold focus-visible:outline-2 focus-visible:outline-ring sm:mt-1 sm:text-xl"
           >
             Recorded medication context
           </h2>
-          <p className="mt-2 max-w-2xl text-pretty text-sm text-muted-foreground">
+          <p className="mt-1 max-w-2xl text-pretty text-sm text-muted-foreground sm:mt-2">
             Current and historical status is recorded explicitly by the owner.
             Source review alone does not create a medication record.
           </p>
         </div>
         {data && (
-          <div className="flex flex-wrap gap-3">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:gap-3 [&>button:only-child]:col-span-2 [&>button:first-child:nth-last-child(3)]:col-span-2">
             {data.canWrite && (
               <Button
                 onClick={(event) => {
@@ -178,6 +181,7 @@ function MedicationSurface({
             )}
             <Button
               variant="outline"
+              className="max-sm:px-3"
               onClick={(event) => {
                 trigger.current = event.currentTarget;
                 setSummaryOpen(true);
@@ -185,9 +189,11 @@ function MedicationSurface({
             >
               Patient summary
             </Button>
-            <Button variant="outline" onClick={refresh}>
+            <Button variant="outline" className="max-sm:px-3" onClick={refresh}>
               <RefreshCw size={16} aria-hidden="true" />
-              Refresh medications
+              {/* Accessible name stays "Refresh medications"; the noun is visually
+                  hidden on phones so both toolbar actions share one row. */}
+              Refresh<span className="max-sm:sr-only"> medications</span>
             </Button>
           </div>
         )}
@@ -275,9 +281,11 @@ function MedicationSurface({
                 <section
                   key={status}
                   aria-label={`Recorded ${status}`}
-                  className="space-y-3"
+                  className="space-y-2 sm:space-y-3"
                 >
-                  <h3 className="text-lg font-semibold">Recorded {status}</h3>
+                  <h3 className="text-base font-semibold sm:text-lg">
+                    Recorded {status}
+                  </h3>
                   {data.entries.filter((r) => r.entry.recordedStatus === status)
                     .length === 0 ? (
                     <p className="text-sm text-muted-foreground">
@@ -290,10 +298,10 @@ function MedicationSurface({
                         .map((record) => (
                           <li
                             key={record.entry.medicationId}
-                            className="min-w-0 rounded-2xl border border-border bg-card p-5"
+                            className="min-w-0 rounded-2xl border border-border bg-card p-4 sm:p-5"
                           >
                             <MedicationSummary record={record} />
-                            <div className="mt-4 flex flex-wrap gap-3">
+                            <div className="mt-4 flex flex-wrap gap-2 sm:gap-3">
                               <Button
                                 variant="outline"
                                 onClick={(e) => {
@@ -366,7 +374,7 @@ function MedicationSurface({
               Next page
             </Button>
           </nav>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             This page contains up to 20 records. Source changes do not mean
             treatment stopped. This information is not prescribing advice.
           </p>

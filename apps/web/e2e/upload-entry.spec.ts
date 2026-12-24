@@ -14,6 +14,7 @@ const denied = {
   displayName: 'SYNTHETIC View Only Patient',
   capabilities: [{ action: 'view', scope: { kind: 'patient' } }],
 };
+const reviewSha256 = 'b'.repeat(64);
 const globalUpload = (page: Page) =>
   page.getByRole('button', { name: 'Upload', exact: true });
 const dialog = (page: Page) => page.getByRole('dialog');
@@ -34,6 +35,9 @@ async function setup(
     storageReads: string[] = [];
   const uploads: { method: string; path: string }[] = [];
   const managedWrites: CreateManagedProfile[] = [];
+  // Existing duplicate-name review (POST /api/patients/managed/matches) that
+  // ManagedProfileForm requires before any new creation request.
+  const matchReviews: { displayName: string }[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.route('**/api/**', async (route) => {
@@ -51,6 +55,18 @@ async function setup(
     if (path === '/api/patients') {
       if (patientsGate) await patientsGate;
       return json({ patients }, status);
+    }
+    if (path === '/api/patients/managed/matches') {
+      expect(request.method()).toBe('POST');
+      expect(request.headers()['x-csrf-token']).toBe('c'.repeat(43));
+      const body = request.postDataJSON() as { displayName: string };
+      matchReviews.push(body);
+      return json({
+        displayName: body.displayName,
+        candidates: [],
+        limited: false,
+        reviewSha256: reviewSha256,
+      });
     }
     if (path === '/api/patients/managed') {
       expect(request.method()).toBe('POST');
@@ -102,6 +118,7 @@ async function setup(
     uploads,
     storageReads,
     managedWrites,
+    matchReviews,
     uncertainManagedCreation() {
       uncertainManaged = true;
     },
@@ -134,6 +151,23 @@ async function selectInsideUpload(
     await choice.focus();
     await page.keyboard.press('Enter');
   } else await choice.click();
+}
+
+const createManaged = (page: Page) =>
+  dialog(page).getByRole('button', {
+    name: 'Create managed profile',
+    exact: true,
+  });
+const noMatchStatus = (page: Page) =>
+  dialog(page)
+    .getByRole('status')
+    .filter({ hasText: 'No matching names found' });
+
+async function reviewPossibleMatches(page: Page) {
+  await dialog(page)
+    .getByRole('button', { name: 'Check possible matches', exact: true })
+    .click();
+  await expect(noMatchStatus(page)).toBeVisible();
 }
 
 test('global Upload never associates a patient automatically and explicit choice continues in the same dialog', async ({
@@ -335,6 +369,15 @@ test('managed profile draft survives held focus revalidation in upload entry and
     .getByLabel('Patient display name')
     .fill('SYNTHETIC managed upload draft');
   await dialog(page).getByRole('checkbox').check();
+  // Explicit confirmation alone must not enable creation before the existing
+  // duplicate-name review has run for this name.
+  await expect(createManaged(page)).toBeDisabled();
+  expect(api.matchReviews).toEqual([]);
+  await reviewPossibleMatches(page);
+  expect(api.matchReviews).toEqual([
+    { displayName: 'SYNTHETIC managed upload draft' },
+  ]);
+  await expect(createManaged(page)).toBeEnabled();
   const originalDialog = await dialog(page).elementHandle();
   api.holdPatients();
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
@@ -352,19 +395,20 @@ test('managed profile draft survives held focus revalidation in upload entry and
     'SYNTHETIC managed upload draft',
   );
   await expect(dialog(page).getByRole('checkbox')).not.toBeChecked();
-  await expect(
-    dialog(page).getByRole('button', {
-      name: 'Create managed profile',
-      exact: true,
-    }),
-  ).toBeDisabled();
+  // Focus revalidation invalidates the previous review as well as the
+  // confirmation.
+  await expect(noMatchStatus(page)).toHaveCount(0);
+  await expect(createManaged(page)).toBeDisabled();
   await dialog(page).getByRole('checkbox').check();
-  await expect(
-    dialog(page).getByRole('button', {
-      name: 'Create managed profile',
-      exact: true,
-    }),
-  ).toBeEnabled();
+  // Renewed confirmation without a renewed review still cannot create.
+  await expect(createManaged(page)).toBeDisabled();
+  await reviewPossibleMatches(page);
+  expect(api.matchReviews).toEqual([
+    { displayName: 'SYNTHETIC managed upload draft' },
+    { displayName: 'SYNTHETIC managed upload draft' },
+  ]);
+  await expect(dialog(page).getByRole('checkbox')).toBeChecked();
+  await expect(createManaged(page)).toBeEnabled();
   expect(api.managedWrites).toEqual([]);
   expect(api.storageReads).toEqual([]);
   expect(api.uploads).toEqual([]);
@@ -383,10 +427,12 @@ test('uncertain managed creation keeps its request identity through upload-entry
     .getByLabel('Patient display name')
     .fill('SYNTHETIC uncertain upload profile');
   await dialog(page).getByRole('checkbox').check();
+  await expect(createManaged(page)).toBeDisabled();
+  await reviewPossibleMatches(page);
+  await expect(createManaged(page)).toBeEnabled();
+  expect(api.managedWrites).toEqual([]);
   api.uncertainManagedCreation();
-  await dialog(page)
-    .getByRole('button', { name: 'Create managed profile', exact: true })
-    .click();
+  await createManaged(page).click();
   await expect(dialog(page).getByRole('alert')).toContainText(
     'may have completed',
   );
@@ -396,6 +442,7 @@ test('uncertain managed creation keeps its request identity through upload-entry
   expect(firstBody).toMatchObject({
     displayName: 'SYNTHETIC uncertain upload profile',
     confirmed: true,
+    duplicateReviewSha256: reviewSha256,
   });
   expect(firstBody.requestId).toMatch(
     /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/,
@@ -419,6 +466,17 @@ test('uncertain managed creation keeps its request identity through upload-entry
       exact: true,
     }),
   ).toBeDisabled();
+  // The in-flight intent is locked: no new review can start, and retrying the
+  // same request does not depend on a fresh review.
+  await expect(
+    dialog(page).getByRole('button', {
+      name: 'Check possible matches',
+      exact: true,
+    }),
+  ).toBeDisabled();
+  expect(api.matchReviews).toEqual([
+    { displayName: 'SYNTHETIC uncertain upload profile' },
+  ]);
   await dialog(page).getByRole('checkbox').check();
   await dialog(page)
     .getByRole('button', { name: 'Retry same creation', exact: true })
@@ -430,6 +488,7 @@ test('uncertain managed creation keeps its request identity through upload-entry
   ).toContainText('Select it from the patient list');
   expect(api.managedWrites).toHaveLength(2);
   expect(api.managedWrites[1]).toEqual(firstBody);
+  expect(api.matchReviews).toHaveLength(1);
   await expect(
     dialog(page).getByRole('button', {
       name: 'SYNTHETIC uncertain upload profile (Caregiver access)',

@@ -10,10 +10,10 @@ export type BrowseFilters = {
 };
 
 const controlClass =
-  'w-full min-w-0 min-h-11 max-w-full rounded-xl border border-input bg-card px-3 py-2 text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring';
+  'w-full min-w-0 min-h-11 max-w-full rounded-lg border border-input bg-card px-3 py-2 text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring';
 
 const labelClass = 'block text-sm font-medium text-foreground';
-const helpClass = 'mt-1 text-xs text-muted-foreground';
+const helpClass = 'mt-1.5 text-sm leading-[22px] text-muted-foreground';
 const errorClass = 'text-sm text-destructive';
 
 export function DocumentBrowserControls({
@@ -48,11 +48,19 @@ export function DocumentBrowserControls({
     <section
       role="group"
       aria-label="Document filters"
-      className="w-full rounded-xl border border-border bg-card p-4 text-foreground"
+      className="w-full min-w-0 rounded-xl border border-border bg-card p-4 text-foreground sm:p-5"
     >
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {/* Search documents — spans two columns from sm up */}
-        <div className="min-w-0 sm:col-span-2">
+      {/*
+        Every breakpoint fills complete rows (no stranded field):
+        <380px  one column
+        ≥380px  search / category full width, date pair shares a row
+        ≥640px  same as above with standard gaps
+        ≥1024px search full width, category + date pair in one row
+        ≥1280px search (2 cols) + category + from + through in one row
+      */}
+      <div className="grid grid-cols-1 gap-x-3 gap-y-4 min-[380px]:grid-cols-2 sm:gap-4 lg:grid-cols-3 xl:grid-cols-5">
+        {/* Search documents */}
+        <div className="min-w-0 min-[380px]:col-span-2 lg:col-span-3 xl:col-span-2">
           <label htmlFor={queryId} className={labelClass}>
             Search documents
           </label>
@@ -65,7 +73,7 @@ export function DocumentBrowserControls({
               onChange({ ...filters, query: event.target.value })
             }
             aria-describedby={`${queryId}-help`}
-            className="mt-1 w-full min-w-0 border-input focus-visible:outline-ring rounded-xl"
+            className="mt-1"
           />
           <p id={`${queryId}-help`} className={helpClass}>
             Search titles, original filenames and saved text you can view.
@@ -73,7 +81,7 @@ export function DocumentBrowserControls({
         </div>
 
         {/* Category — native select, "All categories" first */}
-        <div className="min-w-0">
+        <div className="min-w-0 min-[380px]:col-span-2 lg:col-span-1">
           <label htmlFor={categoryId} className={labelClass}>
             Category
           </label>
@@ -135,12 +143,12 @@ export function DocumentBrowserControls({
         </p>
       ) : null}
 
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+      <div className="mt-4 flex min-h-11 flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
         <p
           id={countId}
           role="status"
           aria-live="polite"
-          className="text-sm text-muted-foreground"
+          className="text-sm text-muted-foreground tabular-nums"
         >
           {count} {count === 1 ? 'document' : 'documents'} shown
         </p>
@@ -181,9 +189,9 @@ export function DocumentTitleEditor({
         event.preventDefault();
         onSave();
       }}
-      className="w-full rounded-xl border border-border bg-card p-4 text-foreground"
+      className="w-full text-foreground"
     >
-      <div className="grid grid-cols-1 gap-3">
+      <div className="grid grid-cols-1 gap-5">
         <div className="min-w-0">
           <label htmlFor={titleId} className={labelClass}>
             Document title
@@ -198,7 +206,7 @@ export function DocumentTitleEditor({
             readOnly={saving}
             onChange={(event) => onTitleChange(event.target.value)}
             aria-describedby={describedBy}
-            className="mt-1 w-full min-w-0 border-input focus-visible:outline-ring rounded-xl"
+            className="mt-1"
           />
           <p id={helpId} className={helpClass}>
             Only the display title changes. Original file stays unchanged.
@@ -210,7 +218,7 @@ export function DocumentTitleEditor({
           ) : null}
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
           <Button
             type="button"
             variant="secondary"

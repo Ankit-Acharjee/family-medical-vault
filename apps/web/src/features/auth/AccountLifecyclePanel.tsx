@@ -64,7 +64,7 @@ export function AccountLifecycleControls({
   return (
     <section
       aria-labelledby="account-lifecycle-heading"
-      className="w-full max-w-2xl rounded-xl border border-border bg-card p-5 sm:p-6"
+      className="mt-8 w-full border-t border-border pt-6"
     >
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
@@ -215,13 +215,13 @@ export function ReactivationPanel({
   return (
     <section
       aria-labelledby="reactivation-heading"
-      className="mx-auto w-full max-w-lg rounded-xl border border-border bg-card p-5 sm:p-6"
+      className="mx-auto w-full max-w-lg rounded-2xl border border-border bg-card p-6 sm:p-8"
     >
       <div className="flex flex-col gap-4">
         <header className="flex flex-col gap-2">
           <h1
             id="reactivation-heading"
-            className="text-2xl font-semibold tracking-tight"
+            className="text-[28px] leading-9 font-semibold text-balance"
           >
             Reactivate your account
           </h1>

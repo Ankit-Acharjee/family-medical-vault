@@ -18,7 +18,7 @@ export function DocumentsViewSwitcher({
   ];
   return (
     <div
-      className="flex flex-wrap items-center gap-2 group"
+      className="segmented self-start justify-self-start"
       aria-label="Document views"
       role="group"
     >
@@ -124,26 +124,28 @@ export function TrashDocumentRow({
   disabled: boolean;
 }) {
   return (
-    <li className="min-w-0 border border-border bg-card p-4 rounded-2xl [overflow-wrap:anywhere]">
-      <p className="font-medium">{document.title}</p>
-      <div className="mt-1 text-sm text-muted-foreground">
+    <li className="item-row">
+      <p className="item-row__title">{document.title}</p>
+      <div className="item-row__meta mt-1">
         <p>Removed {new Date(document.deletedAt).toLocaleString()}</p>
         <p>Recovery until {new Date(document.restoreUntil).toLocaleString()}</p>
       </div>
       {document.canRestore ? (
-        <Button
-          type="button"
-          variant="secondary"
-          aria-label={`Restore ${document.title}`}
-          className="mt-3 min-h-11"
-          onClick={onRestore}
-          disabled={disabled}
-        >
-          Restore
-        </Button>
+        <div className="item-row__actions">
+          <Button
+            type="button"
+            variant="outline"
+            aria-label={`Restore ${document.title}`}
+            className="min-h-11"
+            onClick={onRestore}
+            disabled={disabled}
+          >
+            Restore
+          </Button>
+        </div>
       ) : (
-        <div className="mt-3 text-sm text-muted-foreground">
-          <p>Recovery period ended</p>
+        <div className="item-row__meta mt-3 border-t border-border pt-3">
+          <p className="font-medium text-foreground">Recovery period ended</p>
           <p>The recovery deadline has passed.</p>
         </div>
       )}

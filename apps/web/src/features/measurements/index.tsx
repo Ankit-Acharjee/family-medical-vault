@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react';
-import { ShieldCheck, FileText } from 'lucide-react';
+import { ShieldCheck, FileText, RefreshCw } from 'lucide-react';
 import { measurementKey } from '@fmv/contracts';
 import type {
   MeasurementOption,
@@ -148,7 +148,7 @@ function PatientMeasurements({
           ? `Measurements for ${patient.displayName}`
           : 'Checking measurement access'
       }
-      className="flex min-w-0 flex-col gap-6"
+      className="flex min-w-0 flex-col gap-5 sm:gap-6"
     >
       {!enabled ? (
         <p role="status">Checking patient access…</p>
@@ -170,7 +170,7 @@ function PatientMeasurements({
           )}
           <section
             aria-labelledby="comparison-sets-title"
-            className="flex flex-col gap-3"
+            className="flex flex-col gap-2 sm:gap-3"
           >
             <div>
               <h2 id="comparison-sets-title" className="text-lg font-semibold">
@@ -182,7 +182,7 @@ function PatientMeasurements({
               </p>
             </div>
             {!data.comparisons.length ? (
-              <p className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
+              <p className="border-l-2 border-border-strong pl-3 text-sm text-muted-foreground">
                 No comparison sets are available.{' '}
                 {data.canConfirm
                   ? 'Choose verified results below to review a new set.'
@@ -231,28 +231,34 @@ function PatientMeasurements({
             aria-labelledby="verified-results-title"
             className="flex min-w-0 flex-col gap-4 rounded-2xl border border-border bg-card p-4 sm:p-6"
           >
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h2
-                  id="verified-results-title"
-                  ref={heading}
-                  tabIndex={-1}
-                  className="flex items-center gap-2 text-lg font-semibold"
-                >
-                  <ShieldCheck
-                    className="size-5 text-primary"
-                    aria-hidden="true"
-                  />
-                  Verified results
-                </h2>
-                <p className="mt-1 max-w-prose text-sm text-muted-foreground">
-                  Exact owner-reviewed values and source evidence. Results are
-                  separate until comparability is explicitly confirmed.
-                </p>
-              </div>
-              <Button variant="outline" onClick={workspace.reload}>
-                Refresh results
+            {/* Row 1: heading + Refresh; row 2: helper spans the full card width. */}
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1">
+              <h2
+                id="verified-results-title"
+                ref={heading}
+                tabIndex={-1}
+                className="flex min-w-0 items-center gap-2 text-lg font-semibold"
+              >
+                <ShieldCheck
+                  className="size-5 text-primary"
+                  aria-hidden="true"
+                />
+                Verified results
+              </h2>
+              <Button
+                variant="outline"
+                className="max-sm:px-3"
+                onClick={workspace.reload}
+              >
+                <RefreshCw aria-hidden="true" />
+                {/* Accessible name stays "Refresh results"; the noun is visually
+                    hidden on phones so the action sits beside the heading. */}
+                Refresh<span className="max-sm:sr-only"> results</span>
               </Button>
+              <p className="col-span-2 max-w-prose text-sm text-muted-foreground">
+                Exact owner-reviewed values and source evidence. Results are
+                separate until comparability is explicitly confirmed.
+              </p>
             </div>
             {!data.measurements.length ? (
               <div className="flex flex-col items-start gap-3 py-4">
@@ -371,7 +377,7 @@ function PatientMeasurements({
                   </p>
                 )}
                 {data.canConfirm ? (
-                  <div className="flex flex-col gap-3 rounded-xl bg-muted p-4">
+                  <div className="flex flex-col gap-3 border-t border-border pt-4">
                     <p className="text-sm font-medium">
                       {choices.length} of 20 results selected
                       {target ? ' · updating an existing set' : ''}

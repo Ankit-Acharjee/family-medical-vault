@@ -1,6 +1,6 @@
 import { ReadingSummary } from './ReadingSummary';
 import { useEffect, useRef, useState } from 'react';
-import { Plus, History } from 'lucide-react';
+import { Plus, History, RefreshCw } from 'lucide-react';
 import { isManualReadingsPage, isManualReadingHistory } from '@fmv/contracts';
 import type { PatientSummary } from '@fmv/contracts';
 import { Button } from '../../components/ui/button';
@@ -309,9 +309,10 @@ function ManualSurface({
               ))}
             </ul>
           )}
-          <div className="flex flex-wrap gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <Button
               variant="outline"
+              className="max-sm:px-3"
               disabled={cursors.length === 1}
               onClick={() => setCursors((old) => old.slice(0, -1))}
             >
@@ -319,6 +320,7 @@ function ManualSurface({
             </Button>
             <Button
               variant="outline"
+              className="max-sm:px-3"
               disabled={!list.value.nextCursor}
               onClick={() =>
                 setCursors((old) => [
@@ -329,12 +331,13 @@ function ManualSurface({
             >
               Next readings
             </Button>
-            <Button variant="ghost" onClick={refresh}>
+            <Button variant="ghost" className="px-3" onClick={refresh}>
+              <RefreshCw aria-hidden="true" />
               Refresh manual readings
             </Button>
           </div>
           {!list.value.canWrite && (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-sm text-muted-foreground">
               Only the profile owner can add, correct or withdraw manual
               readings.
             </p>

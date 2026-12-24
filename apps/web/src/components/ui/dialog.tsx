@@ -20,7 +20,7 @@ export function DialogContent({
       <DialogPrimitive.Overlay className="dialog-overlay fixed inset-0 z-50" />
       <DialogPrimitive.Content
         className={cn(
-          'dialog-panel fixed top-1/2 left-1/2 z-50 grid max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 gap-6 overflow-y-auto rounded-2xl border border-border bg-card p-6 text-foreground focus:outline-none',
+          'dialog-panel fixed top-1/2 left-1/2 z-50 grid max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 gap-5 overflow-y-auto overscroll-contain rounded-2xl border border-border bg-card p-5 text-foreground focus:outline-none sm:gap-6 sm:p-6',
           className,
         )}
         {...props}
@@ -43,7 +43,7 @@ export function DialogHeader({
   ...props
 }: React.ComponentProps<'div'>) {
   return (
-    <div className={cn('flex flex-col gap-3 pr-8', className)} {...props} />
+    <div className={cn('flex flex-col gap-2 pr-10', className)} {...props} />
   );
 }
 export function DialogTitle({
@@ -52,7 +52,10 @@ export function DialogTitle({
 }: React.ComponentProps<typeof DialogPrimitive.Title>) {
   return (
     <DialogPrimitive.Title
-      className={cn('text-xl font-semibold', className)}
+      className={cn(
+        'text-xl leading-7 font-semibold text-balance [overflow-wrap:anywhere]',
+        className,
+      )}
       {...props}
     />
   );
@@ -63,7 +66,10 @@ export function DialogDescription({
 }: React.ComponentProps<typeof DialogPrimitive.Description>) {
   return (
     <DialogPrimitive.Description
-      className={cn('text-sm leading-6 text-muted-foreground', className)}
+      className={cn(
+        'text-sm leading-6 text-pretty text-muted-foreground [overflow-wrap:anywhere]',
+        className,
+      )}
       {...props}
     />
   );

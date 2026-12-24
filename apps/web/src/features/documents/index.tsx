@@ -772,39 +772,63 @@ export function DocumentsPanel({
     <section
       ref={panel}
       tabIndex={-1}
-      className="space-y-4"
+      className="stack"
       aria-label={`Documents for ${displayPatient.displayName}`}
     >
-      <p>Patient: {displayPatient.displayName}</p>
-      {view === 'active' && (
-        <Button
-          variant="outline"
-          disabled={
-            busy ||
-            patientsLoading ||
-            !current?.storageReady ||
-            !current.documents.some((d) => d.canExport)
-          }
-          onClick={(event) => {
-            exportTrigger.current = event.currentTarget;
-            setExportOpen(true);
-          }}
-        >
-          Export originals
-        </Button>
-      )}
-      {view === 'active' && displayPatient.relationship === 'self' && (
-        <Button
-          variant="outline"
-          disabled={busy || patientsLoading}
-          onClick={(event) => {
-            sharingTrigger.current = event.currentTarget;
-            setSharingOpen(true);
-          }}
-        >
-          Share originals
-        </Button>
-      )}
+      <div className="page-toolbar">
+        <p className="page-toolbar__context">
+          <UserRound size={18} aria-hidden="true" />
+          Patient: {displayPatient.displayName}
+        </p>
+        <div className="page-toolbar__actions">
+          {view === 'active' && (
+            <Button
+              variant="outline"
+              disabled={
+                busy ||
+                patientsLoading ||
+                !current?.storageReady ||
+                !current.documents.some((d) => d.canExport)
+              }
+              onClick={(event) => {
+                exportTrigger.current = event.currentTarget;
+                setExportOpen(true);
+              }}
+            >
+              Export originals
+            </Button>
+          )}
+          {view === 'active' && displayPatient.relationship === 'self' && (
+            <Button
+              variant="outline"
+              disabled={busy || patientsLoading}
+              onClick={(event) => {
+                sharingTrigger.current = event.currentTarget;
+                setSharingOpen(true);
+              }}
+            >
+              Share originals
+            </Button>
+          )}
+          {current && onRequestUpload && (
+            <Button
+              variant="outline"
+              disabled={
+                !current.storageReady ||
+                busy ||
+                patientsLoading ||
+                !displayPatient.capabilities.some(
+                  (capability) => capability.action === 'upload',
+                )
+              }
+              onClick={onRequestUpload}
+            >
+              <UploadCloud aria-hidden="true" />
+              Upload documents
+            </Button>
+          )}
+        </div>
+      </div>
       {sharingOpen && displayPatient.relationship === 'self' && (
         <OwnerSharingDialog
           key={displayPatient.id}
@@ -864,10 +888,18 @@ export function DocumentsPanel({
           }
         }}
       />
-      {notice && <p role="status">{notice}</p>}
-      {busy && <p role="status">Loading documents…</p>}
+      {notice && (
+        <p role="status" className="inline-note">
+          {notice}
+        </p>
+      )}
+      {busy && (
+        <p role="status" className="status-line">
+          Loading documents…
+        </p>
+      )}
       {error && (
-        <div role="alert">
+        <div role="alert" className="inline-note" data-tone="error">
           <p>{error}</p>
           <Button onClick={() => setVersion((n) => n + 1)}>Try again</Button>
         </div>
@@ -875,24 +907,9 @@ export function DocumentsPanel({
       {current && (
         <>
           {!current.storageReady && (
-            <p>
+            <p className="inline-note" data-tone="warning">
               Document storage is unavailable. Uploads are not available yet.
             </p>
-          )}
-          {onRequestUpload && (
-            <Button
-              disabled={
-                !current.storageReady ||
-                busy ||
-                patientsLoading ||
-                !displayPatient.capabilities.some(
-                  (capability) => capability.action === 'upload',
-                )
-              }
-              onClick={onRequestUpload}
-            >
-              Upload documents
-            </Button>
           )}
           <DocumentBrowserControls
             filters={filters}
@@ -904,201 +921,227 @@ export function DocumentsPanel({
             count={filtered.length}
             error={filterError}
           />
-          <p className="mt-2 text-sm text-muted-foreground">
-            Upload dates use your local time.
-          </p>
-          <DocumentSearchNotice
-            status={search.status}
-            truncated={search.truncated}
-            onRetry={search.retry}
-          />
+          <div className="grid gap-2">
+            <p className="status-line">Upload dates use your local time.</p>
+            <DocumentSearchNotice
+              status={search.status}
+              truncated={search.truncated}
+              onRetry={search.retry}
+            />
+          </div>
           {filtered.length ? (
-            <ul className="mt-4 grid gap-3">
+            <ul className="item-list">
               {filtered.map((doc) => (
                 <li
                   key={doc.id}
                   data-document-id={doc.id}
                   tabIndex={-1}
-                  className="min-w-0 rounded-2xl border border-border bg-card p-4 [overflow-wrap:anywhere]"
+                  className="item-row"
                 >
-                  <span className="block font-medium">{doc.title}</span>
-                  {doc.canView && search.documentIds.has(doc.id) ? (
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      Saved text match · Unverified
-                    </p>
-                  ) : null}
-                  <span className="mb-2 block text-sm text-muted-foreground">
-                    {doc.categoryName ?? 'Unclassified'} · Uploaded{' '}
-                    {new Date(doc.createdAt).toLocaleDateString()}
-                  </span>
-                  {doc.canEdit && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      disabled={busy || patientsLoading}
-                      aria-label={`Edit title ${doc.title}`}
-                      onClick={(event) => {
-                        editTrigger.current = event.currentTarget;
-                        setNotice('');
-                        setEditError('');
-                        setEditing({
-                          patientId: patientId!,
-                          documentId: doc.id,
-                          title: doc.title,
-                        });
-                      }}
-                    >
-                      Edit title
-                    </Button>
-                  )}{' '}
-                  {doc.canEdit && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      disabled={busy || patientsLoading}
-                      aria-label={`Move to Trash ${doc.title}`}
-                      onClick={(event) => {
-                        lifecycleTrigger.current = event.currentTarget;
-                        setNotice('');
-                        setLifecycleError('');
-                        setLifecycle({
-                          patientId: patientId!,
-                          documentId: doc.id,
-                          title: doc.title,
-                          action: 'trash',
-                        });
-                      }}
-                    >
-                      Move to Trash
-                    </Button>
-                  )}
-                  {doc.canView && (
-                    <Button
-                      variant="ghost"
-                      disabled={busy || patientsLoading}
-                      aria-label={`Preview ${doc.title}`}
-                      onClick={() => void read(doc, false)}
-                    >
-                      Preview
-                    </Button>
-                  )}{' '}
-                  {doc.canView && (
-                    <Button
-                      variant="ghost"
-                      disabled={busy || patientsLoading}
-                      aria-label={`Possible related documents ${doc.title}`}
-                      onClick={(event) => {
-                        relatedTrigger.current = event.currentTarget;
-                        setRelated({
-                          patientId: displayPatient.id,
-                          patientName: displayPatient.displayName,
-                          documentId: doc.id,
-                          title: doc.title,
-                        });
-                      }}
-                    >
-                      Possible related documents
-                    </Button>
-                  )}
-                  {doc.canView && doc.canManageConsent === true && (
-                    <Button
-                      variant="ghost"
-                      disabled={busy || patientsLoading}
-                      aria-label={`Processing consent ${doc.title}`}
-                      onClick={(event) => {
-                        consentTrigger.current = event.currentTarget;
-                        setConsent({
-                          patientId: displayPatient.id,
-                          documentId: doc.id,
-                          patientName: displayPatient.displayName,
-                          title: doc.title,
-                        });
-                      }}
-                    >
-                      Processing consent
-                    </Button>
-                  )}
-                  {doc.canView && doc.mimeType === 'application/pdf' && (
-                    <Button
-                      variant="ghost"
-                      disabled={busy || patientsLoading}
-                      aria-label={`Extract text ${doc.title}`}
-                      onClick={(event) => {
-                        extractionTrigger.current = event.currentTarget;
-                        setExtraction({
-                          kind: 'pdf',
-                          patientId: patientId!,
-                          documentId: doc.id,
-                          title: doc.title,
-                          bytes: doc.bytes,
-                        });
-                      }}
-                    >
-                      Extract text
-                    </Button>
-                  )}
-                  {doc.canView &&
-                    [
-                      'application/pdf',
-                      'image/jpeg',
-                      'image/png',
-                      'image/webp',
-                    ].includes(doc.mimeType) && (
-                      <Button
-                        variant="ghost"
-                        disabled={busy || patientsLoading}
-                        aria-label={`Recognize text (OCR) ${doc.title}`}
-                        onClick={(event) => {
-                          extractionTrigger.current = event.currentTarget;
-                          setExtraction({
-                            patientId: patientId!,
-                            documentId: doc.id,
-                            title: doc.title,
-                            bytes: doc.bytes,
-                            kind: 'ocr',
-                            mime: doc.mimeType,
-                          });
-                        }}
-                      >
-                        Recognize text (OCR)
-                      </Button>
-                    )}
-                  {doc.canView && (
-                    <Button
-                      variant="ghost"
-                      disabled={busy || patientsLoading}
-                      aria-label={`Saved text ${doc.title}`}
-                      onClick={(event) => {
-                        extractionTrigger.current = event.currentTarget;
-                        setExtraction({
-                          kind: 'saved',
-                          mime: doc.mimeType,
-                          patientName: displayPatient.displayName,
-                          patientId: patientId!,
-                          documentId: doc.id,
-                          title: doc.title,
-                          bytes: doc.bytes,
-                        });
-                      }}
-                    >
-                      Saved text
-                    </Button>
-                  )}
-                  {doc.canExport && (
-                    <Button
-                      variant="ghost"
-                      disabled={busy || patientsLoading}
-                      aria-label={`Download ${doc.title}`}
-                      onClick={() => void read(doc, true)}
-                    >
-                      Download
-                    </Button>
-                  )}
+                  <div className="item-row__head">
+                    <span className="item-row__icon" aria-hidden="true">
+                      <FileText size={20} />
+                    </span>
+                    <div className="item-row__body">
+                      <span className="item-row__title">{doc.title}</span>
+                      <span className="item-row__meta">
+                        {doc.categoryName ?? 'Unclassified'} · Uploaded{' '}
+                        {new Date(doc.createdAt).toLocaleDateString()}
+                      </span>
+                      {doc.canView && search.documentIds.has(doc.id) ? (
+                        <p className="item-row__badge">
+                          Saved text match · Unverified
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="item-row__actions">
+                    <div className="item-row__group">
+                      {doc.canView && (
+                        <Button
+                          variant="ghost"
+                          className="row-action row-action--primary"
+                          disabled={busy || patientsLoading}
+                          aria-label={`Preview ${doc.title}`}
+                          onClick={() => void read(doc, false)}
+                        >
+                          Preview
+                        </Button>
+                      )}
+                      {doc.canExport && (
+                        <Button
+                          variant="ghost"
+                          className="row-action"
+                          disabled={busy || patientsLoading}
+                          aria-label={`Download ${doc.title}`}
+                          onClick={() => void read(doc, true)}
+                        >
+                          Download
+                        </Button>
+                      )}
+                    </div>
+                    <div className="item-row__group">
+                      {doc.canView && doc.mimeType === 'application/pdf' && (
+                        <Button
+                          variant="ghost"
+                          className="row-action"
+                          disabled={busy || patientsLoading}
+                          aria-label={`Extract text ${doc.title}`}
+                          onClick={(event) => {
+                            extractionTrigger.current = event.currentTarget;
+                            setExtraction({
+                              kind: 'pdf',
+                              patientId: patientId!,
+                              documentId: doc.id,
+                              title: doc.title,
+                              bytes: doc.bytes,
+                            });
+                          }}
+                        >
+                          Extract text
+                        </Button>
+                      )}
+                      {doc.canView &&
+                        [
+                          'application/pdf',
+                          'image/jpeg',
+                          'image/png',
+                          'image/webp',
+                        ].includes(doc.mimeType) && (
+                          <Button
+                            variant="ghost"
+                            className="row-action"
+                            disabled={busy || patientsLoading}
+                            aria-label={`Recognize text (OCR) ${doc.title}`}
+                            onClick={(event) => {
+                              extractionTrigger.current = event.currentTarget;
+                              setExtraction({
+                                patientId: patientId!,
+                                documentId: doc.id,
+                                title: doc.title,
+                                bytes: doc.bytes,
+                                kind: 'ocr',
+                                mime: doc.mimeType,
+                              });
+                            }}
+                          >
+                            Recognize text (OCR)
+                          </Button>
+                        )}
+                      {doc.canView && (
+                        <Button
+                          variant="ghost"
+                          className="row-action"
+                          disabled={busy || patientsLoading}
+                          aria-label={`Saved text ${doc.title}`}
+                          onClick={(event) => {
+                            extractionTrigger.current = event.currentTarget;
+                            setExtraction({
+                              kind: 'saved',
+                              mime: doc.mimeType,
+                              patientName: displayPatient.displayName,
+                              patientId: patientId!,
+                              documentId: doc.id,
+                              title: doc.title,
+                              bytes: doc.bytes,
+                            });
+                          }}
+                        >
+                          Saved text
+                        </Button>
+                      )}
+                    </div>
+                    <div className="item-row__group">
+                      {doc.canView && (
+                        <Button
+                          variant="ghost"
+                          className="row-action"
+                          disabled={busy || patientsLoading}
+                          aria-label={`Possible related documents ${doc.title}`}
+                          onClick={(event) => {
+                            relatedTrigger.current = event.currentTarget;
+                            setRelated({
+                              patientId: displayPatient.id,
+                              patientName: displayPatient.displayName,
+                              documentId: doc.id,
+                              title: doc.title,
+                            });
+                          }}
+                        >
+                          Possible related documents
+                        </Button>
+                      )}
+                      {doc.canView && doc.canManageConsent === true && (
+                        <Button
+                          variant="ghost"
+                          className="row-action"
+                          disabled={busy || patientsLoading}
+                          aria-label={`Processing consent ${doc.title}`}
+                          onClick={(event) => {
+                            consentTrigger.current = event.currentTarget;
+                            setConsent({
+                              patientId: displayPatient.id,
+                              documentId: doc.id,
+                              patientName: displayPatient.displayName,
+                              title: doc.title,
+                            });
+                          }}
+                        >
+                          Processing consent
+                        </Button>
+                      )}
+                      {doc.canEdit && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          className="row-action"
+                          disabled={busy || patientsLoading}
+                          aria-label={`Edit title ${doc.title}`}
+                          onClick={(event) => {
+                            editTrigger.current = event.currentTarget;
+                            setNotice('');
+                            setEditError('');
+                            setEditing({
+                              patientId: patientId!,
+                              documentId: doc.id,
+                              title: doc.title,
+                            });
+                          }}
+                        >
+                          Edit title
+                        </Button>
+                      )}
+                    </div>
+                    <div className="item-row__group item-row__group--end">
+                      {doc.canEdit && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          className="row-action row-action--danger"
+                          disabled={busy || patientsLoading}
+                          aria-label={`Move to Trash ${doc.title}`}
+                          onClick={(event) => {
+                            lifecycleTrigger.current = event.currentTarget;
+                            setNotice('');
+                            setLifecycleError('');
+                            setLifecycle({
+                              patientId: patientId!,
+                              documentId: doc.id,
+                              title: doc.title,
+                              action: 'trash',
+                            });
+                          }}
+                        >
+                          Move to Trash
+                        </Button>
+                      )}
+                    </div>
+                  </div>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="py-6 text-muted-foreground">
+            <p className="empty-inline">
               {current.documents.length
                 ? 'No documents match these filters. Try another search or clear filters.'
                 : 'No documents are available for this patient.'}
@@ -1107,13 +1150,13 @@ export function DocumentsPanel({
         </>
       )}
       {trash && (
-        <section aria-label="Trashed documents">
-          <p className="text-sm text-muted-foreground">
+        <section aria-label="Trashed documents" className="stack">
+          <p className="inline-note">
             Documents in Trash cannot be opened or downloaded. Recovery is
             available for 30 days.
           </p>
           {trash.documents.length ? (
-            <ul className="mt-4 grid gap-3">
+            <ul className="item-list">
               {trash.documents.map((doc) => (
                 <TrashDocumentRow
                   key={doc.id}
@@ -1138,13 +1181,15 @@ export function DocumentsPanel({
               ))}
             </ul>
           ) : (
-            <p className="py-6 text-muted-foreground">
-              No documents are available in Trash.
-            </p>
+            <p className="empty-inline">No documents are available in Trash.</p>
           )}
         </section>
       )}
-      {actionError && <p role="alert">{actionError}</p>}
+      {actionError && (
+        <p role="alert" className="inline-note" data-tone="error">
+          {actionError}
+        </p>
+      )}
       <Dialog
         open={!!lifecycle && lifecycle.patientId === displayPatient.id}
         onOpenChange={(open) => {
@@ -1368,6 +1413,7 @@ export function DocumentsPanel({
         }}
       >
         <DialogContent
+          className="max-w-4xl"
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             if (busy || patientsLoading) {
@@ -1390,12 +1436,17 @@ export function DocumentsPanel({
             preview.id === displayPatient.id &&
             (preview.mime === 'application/pdf' ? (
               <iframe
+                className="document-preview"
                 title={`Preview ${preview.title}`}
                 sandbox=""
                 src={preview.url}
               />
             ) : (
-              <img src={preview.url} alt={`Preview ${preview.title}`} />
+              <img
+                className="document-preview document-preview--image"
+                src={preview.url}
+                alt={`Preview ${preview.title}`}
+              />
             ))}
         </DialogContent>
       </Dialog>

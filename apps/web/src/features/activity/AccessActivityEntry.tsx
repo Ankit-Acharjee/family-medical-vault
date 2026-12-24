@@ -29,7 +29,7 @@ function Entry({
   const [open, setOpen] = useState<'ordinary' | 'security' | null>(null),
     trigger = useRef<HTMLButtonElement>(null);
   return (
-    <div className="my-4 flex flex-wrap gap-3">
+    <div className="contents">
       <Button
         disabled={!enabled}
         variant="outline"

@@ -218,20 +218,27 @@ export function usePatientContext(): PatientContextValue {
 
 export function PatientPicker({ onSelected }: { onSelected?: () => void }) {
   const { loading, reload } = usePatientContext();
+  // The dialog's primary task (choosing a profile) comes first; creating a
+  // managed profile is a secondary path below it.
   return (
     <>
-      <ManagedProfileForm enabled={!loading} onCreated={reload} />
       <PatientChoices {...(onSelected ? { onSelected } : {})} />
+      <ManagedProfileForm enabled={!loading} onCreated={reload} />
     </>
   );
 }
 function PatientChoices({ onSelected }: { onSelected?: () => void }) {
   const { patients, selectedPatient, loading, error, selectPatient, reload } =
     usePatientContext();
-  if (loading) return <p role="status">Loading patient profiles…</p>;
+  if (loading)
+    return (
+      <p role="status" className="status-line">
+        Loading patient profiles…
+      </p>
+    );
   if (error)
     return (
-      <div role="alert">
+      <div role="alert" className="inline-note" data-tone="error">
         <p>
           {error === 'denied'
             ? 'Patient profiles are unavailable for this session.'
@@ -242,7 +249,7 @@ function PatientChoices({ onSelected }: { onSelected?: () => void }) {
     );
   if (!patients.length)
     return (
-      <div>
+      <div className="inline-note">
         <p>No patient profiles are available.</p>
         <Button asChild variant="outline">
           <a href="#account">Your account</a>
@@ -250,11 +257,12 @@ function PatientChoices({ onSelected }: { onSelected?: () => void }) {
       </div>
     );
   return (
-    <ul aria-label="Available patient profiles">
+    <ul aria-label="Available patient profiles" className="choice-list">
       {patients.map((patient) => (
         <li key={patient.id}>
           <Button
             variant="ghost"
+            className="choice-item"
             aria-pressed={selectedPatient?.id === patient.id}
             onClick={() => {
               selectPatient(patient.id);

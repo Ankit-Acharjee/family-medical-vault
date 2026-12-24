@@ -10,7 +10,8 @@ export function Input({
     <input
       type={type}
       className={cn(
-        'flex min-h-11 w-full min-w-0 rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-70',
+        // 16px on small screens prevents mobile focus zoom; 14px from `sm` up.
+        'flex min-h-11 w-full min-w-0 rounded-lg border border-input bg-card px-3 py-2 text-base text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-70 sm:text-sm',
         className,
       )}
       {...props}

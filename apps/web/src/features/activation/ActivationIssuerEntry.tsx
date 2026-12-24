@@ -34,7 +34,7 @@ function Entry({
   const [open, setOpen] = useState(false),
     trigger = useRef<HTMLButtonElement | null>(null);
   return (
-    <div className="my-4">
+    <div className="contents">
       <Button
         variant="outline"
         disabled={!enabled}

@@ -78,22 +78,35 @@
   position: relative;
   display: grid;
   justify-items: center;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
-  padding: 18px 12px;
+  padding: 24px 16px;
   border: 1px dashed var(--fmv-border-strong);
   border-radius: 12px;
   color: var(--fmv-primary-strong) !important;
   background: var(--fmv-surface-muted);
   text-align: center;
   cursor: pointer;
+  transition:
+    background-color 150ms,
+    border-color 150ms;
 }
 .document-upload__picker:hover {
-  background: var(--fmv-surface-hover);
+  border-color: var(--fmv-primary);
+  background: var(--fmv-primary-soft);
+}
+.document-upload__picker svg {
+  margin-bottom: 4px;
+}
+.document-upload__picker strong {
+  font-size: 15px;
+  line-height: 24px;
+  font-weight: 600;
 }
 .document-upload__picker span {
-  font-size: 12px;
-  line-height: 1.5;
+  color: var(--fmv-text-secondary);
+  font-size: 13px;
+  line-height: 20px;
 }
 .document-upload__picker:has(input:disabled) {
   opacity: 0.6;
@@ -129,11 +142,15 @@
   justify-content: space-between;
   gap: 8px;
 }
+.document-upload__queue-heading span {
+  font-variant-numeric: tabular-nums;
+}
 .document-upload__queue {
   display: grid;
   gap: 8px;
-  max-height: 180px;
+  max-height: 200px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   margin: -8px 0 0;
   padding: 0;
   list-style: none;
@@ -144,11 +161,15 @@
   gap: 10px;
   min-width: 0;
   padding: 10px 12px;
-  border: 1px solid var(--fmv-border-soft);
+  border: 1px solid var(--fmv-border);
   border-radius: 10px;
-  background: var(--fmv-surface-muted);
+  background: var(--fmv-surface);
   color: var(--fmv-text-secondary);
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 22px;
+}
+.document-upload__status {
+  font-weight: 500;
 }
 .document-upload__item svg {
   flex: none;
@@ -183,4 +204,20 @@
   .document-upload__actions button {
     flex: 1 1 100%;
   }
+}
+
+/* Original-file preview: show the record faithfully at a usable size. */
+.document-preview {
+  display: block;
+  width: 100%;
+  height: min(72dvh, 900px);
+  min-width: 0;
+  border: 1px solid var(--fmv-border);
+  border-radius: 12px;
+  background: var(--fmv-bg-subtle);
+}
+.document-preview--image {
+  height: auto;
+  max-height: min(72dvh, 900px);
+  object-fit: contain;
 }

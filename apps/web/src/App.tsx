@@ -371,8 +371,8 @@ export default function App() {
           {uploadNotice &&
             uploadNotice.patientId === selectedPatient?.id &&
             !patientsLoading && (
-              <div className="mb-4 space-y-2">
-                <p role="status" className="text-sm text-muted-foreground">
+              <div className="mb-5 grid gap-2">
+                <p role="status" className="inline-note" data-tone="success">
                   Documents stored successfully.
                 </p>
                 {uploadNotice.potentialDuplicate && <DuplicateUploadNotice />}
