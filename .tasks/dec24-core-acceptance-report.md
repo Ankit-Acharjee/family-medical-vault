@@ -34,3 +34,13 @@ Scope: production limiter hardening and grant tooling for ONE document with exac
 - Transient 503 root cause unproven.
 - Full app, physical devices, and independent restore unverified.
 - Formatting and secret checks passed after the documentation updates.
+
+## Delivery and subsequent read-only diagnosis
+- Commit `0f7ffff` is local on develop; SSH22, SSH443 and HTTPS443 to GitHub failed. Origin is unchanged; no remote push succeeded. [GitHub documents the alternate SSH endpoint](https://docs.github.com/en/authentication/troubleshooting-ssh/using-ssh-over-the-https-port).
+- A twelve-sample operational check succeeded without observed lock waits/idle transactions. The same read-only flow captured access/person transaction-acquisition P2028 at about5s; execution-expiry flags were false. This does not establish client/pooler headroom or a safe configuration fix.
+- Latest profile-read503 prevented cleanup before any business write; current session signout succeeded. One final client acquisition trace is being prepared by Claude; no speculative timeout or pool change.
+
+## Final bounded trace and pause boundary
+- The acquisition-only wrapper preserved original Promise/callback/release behavior. Its39 completed acquisitions had zero failures and maximum887ms; the read-only account/person/patients/documents/Trash path succeeded and signed out. It intentionally stopped before mutations. This does not reproduce or explain the earlier timeout.
+- A subsequent state-aware cleanup again stopped on profile503 before any business write and signed out. Old fixture/grant cleanup and positive Edit/Export live acceptance remain incomplete. No further pool, role, timeout or liveness change was made.
+- GitHub connection is required for publishing: all local SSH/HTTPS routes failed. A GitHub plugin with publishing capabilities was offered; connection is not confirmed. Resume publication after connection/network recovery.
