@@ -2,6 +2,7 @@
 
 ## Current primary engine — 24 December 2026
 - Primary engine: Claude Code 2.1.358 with Opus 5.5; tools disabled, source-only.
+- Effort: always pass `--effort medium`; raise it only at the user’s explicit request.
 - Outbound to team account: only necessary source/diff, per user approval.
 - Never sent: credentials, private config, or records.
 - Coordinator owns local execution, Git, and hosted gates.

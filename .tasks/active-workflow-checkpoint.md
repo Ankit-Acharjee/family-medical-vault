@@ -1,3 +1,6 @@
+## Effort preference — 24 December 2026
+- All Claude Code Opus5.5 invocations now use `--effort medium`. Do not increase effort without explicit user instruction. This supersedes earlier high-effort task examples; primary engine and privacy/approval boundaries stay the same.
+
 ## Pause boundary — connection required for delivery; no active workers, 24 December 2026
 - Claude Code Opus5.5 is verified/persisted as sole primary inference engine; coordinator integrates and handles local execution, secrets, Git and hosted gates. All primary CLI runs finished. No native/AGY/OpenCode substitution.
 - Code commit0f7ffff is LOCAL ONLY. github.com SSH22 timed out; documented ssh.github.com SSH443 returned no route; HTTPS443 to same repo timed out. Origin remains SSH. No GitHub CLI installed and no credential/config added. GitHub plugin was discovered with blob/tree/commit/ref publishing capabilities and suggested for connection; latest confirmed state unconnected, no GitHub app tools available. Do not repeat suggestion if skipped; if user confirms connection, verify current tools/account and resume pending publication without asking for another continue. Alternatively retry ordinary push when network is restored.
