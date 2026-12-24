@@ -2,8 +2,12 @@ import process from 'node:process';
 import console from 'node:console';
 import { fileURLToPath, pathToFileURL, URL, URLSearchParams } from 'node:url';
 import { resolve } from 'node:path';
-import { createPrivateJournal } from '../e2e/private-journal.mjs';
 import {
+  createPrivateJournal,
+  uploadJournalEntry,
+} from '../e2e/private-journal.mjs';
+import {
+  argumentRefusal,
   main,
   privateEnvironment,
   signInAndCheck,
@@ -20,21 +24,30 @@ import {
 } from '../e2e/access-policy.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const journalPath = resolve(root, '.local/live-access-run.json');
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
-const accessJournal = createPrivateJournal(journalPath);
-const saveJournal = accessJournal.write;
 
-export async function accessMain(args = process.argv.slice(2)) {
-  const mode = parseLiveArgs(args);
+export async function accessMain(args = process.argv.slice(2), variant = null) {
+  const accessJournal = createPrivateJournal(
+    resolve(root, variant?.journalName ?? '.local/live-access-run.json'),
+  );
+  const saveJournal = accessJournal.write;
+  const matchesScope = variant?.matchesScope ?? exactViewScope;
+  let mode;
+  try {
+    mode = parseLiveArgs(args);
+    if (mode === 'init' || args.includes('--create-test-profile'))
+      throw Error('ACCESS_ARGUMENTS');
+  } catch (error) {
+    console.log(argumentRefusal(error));
+    return 1;
+  }
   if (mode === 'help') {
     console.log(
-      'Live access test: --check (local only) or --run --confirm-development-writes. Requires separately approved document View-only invitation test.',
+      variant?.help ??
+        'Live access test: --check (local only) or --run --confirm-development-writes. Requires separately approved document View-only invitation test.',
     );
     return 0;
   }
-  if (mode === 'init' || args.includes('--create-test-profile'))
-    throw Error('ACCESS_ARGUMENTS');
   const ownerCredentials = validateCredentialFile(
     await privateEnvironment(resolve(root, '.local/live-e2e.env')),
   );
@@ -46,9 +59,9 @@ export async function accessMain(args = process.argv.slice(2)) {
   if (mode === 'run') accessJournal.assertFresh();
 
   return main(args, {
-    scope: 'two-account-document-view',
-    steps: accessSteps,
-    validateResult: validateAccessResult,
+    scope: variant?.scope ?? 'two-account-document-view',
+    steps: variant?.steps ?? accessSteps,
+    validateResult: variant?.validateResult ?? validateAccessResult,
     run: async ({
       ownerPage,
       recipientPage: delegatePage,
@@ -60,6 +73,10 @@ export async function accessMain(args = process.argv.slice(2)) {
         record,
         reservation = null,
         documentId = null;
+      const editedTitle = variant?.editedTitle
+        ? variant.editedTitle(fixture.name)
+        : null;
+      const currentTitle = () => (record?.renamed ? editedTitle : fixture.name);
       const scopePath = (id) => `/api/patients/${encodeURIComponent(id)}`;
       const status = async (page, path, expected, body, method = 'POST') => {
         let headers = { 'Cache-Control': 'no-store' };
@@ -111,6 +128,7 @@ export async function accessMain(args = process.argv.slice(2)) {
           delegatePersonId: other.id,
           fixtureName: fixture.name,
           fixtureSha256: fixture.sha256,
+          ...(editedTitle ? { editedTitle, renamed: false } : {}),
           documentId: null,
           invitationId: null,
           grantId: null,
@@ -135,14 +153,34 @@ export async function accessMain(args = process.argv.slice(2)) {
               typeof body.idempotencyKey === 'string'
             ) {
               reservation = body;
-              record.uploadRequest = body;
+              record.uploadRequest = uploadJournalEntry(body);
               saveJournal(record);
             }
           } catch {
             /* observer never prints payloads */
           }
         };
+        const observeTitle = (request) => {
+          if (
+            !editedTitle ||
+            !documentId ||
+            request.method() !== 'PATCH' ||
+            request.url() !==
+              baseURL + scopePath(own.id) + `/documents/${documentId}/title`
+          )
+            return;
+          try {
+            const body = request.postDataJSON();
+            if (body?.title === editedTitle) {
+              record.titleAttempt = { title: editedTitle };
+              saveJournal(record);
+            }
+          } catch {
+            /* never expose request bodies */
+          }
+        };
         ownerPage.on('request', observe);
+        delegatePage.on('request', observeTitle);
         const exactAccess = async () => {
           const value = await readJson(ownerPage, accessPath);
           if (!Array.isArray(value.invitations) || !Array.isArray(value.grants))
@@ -168,6 +206,16 @@ export async function accessMain(args = process.argv.slice(2)) {
             scopePath(own.id) + `/documents/${documentId}/download`,
             404,
           );
+        };
+        const checkRevokedEdit = async () => {
+          if (editedTitle)
+            await status(
+              delegatePage,
+              scopePath(own.id) + `/documents/${documentId}/title`,
+              404,
+              { title: currentTitle() },
+              'PATCH',
+            );
         };
         const inspect = async (phase, data) => {
           if (phase === 'uploaded') {
@@ -198,7 +246,7 @@ export async function accessMain(args = process.argv.slice(2)) {
                 !i ||
                 i.state !== 'claimed' ||
                 i.recipientPersonId !== other.id ||
-                !exactViewScope(i, documentId) ||
+                !matchesScope(i, documentId) ||
                 a.grants.length
               )
                 throw Error('ACCESS_CLAIM');
@@ -224,7 +272,7 @@ export async function accessMain(args = process.argv.slice(2)) {
               a.grants.length ||
               !uuid.test(i?.id ?? '') ||
               i.state !== 'pending' ||
-              !exactViewScope(i, documentId) ||
+              !matchesScope(i, documentId) ||
               !Number.isFinite(Date.parse(i.expiresAt)) ||
               Date.parse(i.expiresAt) <= Date.now() ||
               Date.parse(i.expiresAt) > Date.now() + 3600000 + 15000
@@ -238,13 +286,13 @@ export async function accessMain(args = process.argv.slice(2)) {
             const g = a.grants[0];
             if (
               i?.state !== 'accepted' ||
-              !exactViewScope(i, documentId) ||
+              !matchesScope(i, documentId) ||
               i.recipientPersonId !== other.id ||
               a.grants.length !== 1 ||
               !uuid.test(g?.id ?? '') ||
               g.recipientPersonId !== other.id ||
               g.revokedAt ||
-              !exactViewScope(g, documentId) ||
+              !matchesScope(g, documentId) ||
               !g.expiresAt ||
               !Number.isFinite(Date.parse(g.expiresAt)) ||
               Date.parse(g.expiresAt) <= Date.now() ||
@@ -253,6 +301,70 @@ export async function accessMain(args = process.argv.slice(2)) {
               throw Error('ACCESS_APPROVAL');
             record.grantId = g.id;
             saveJournal(record);
+          } else if (phase === 'authorized' || phase === 'renamed') {
+            if (!editedTitle) throw Error('ACCESS_PHASE');
+            const expectedTitle =
+              phase === 'renamed' ? editedTitle : fixture.name;
+            const docs = await readJson(
+              delegatePage,
+              scopePath(own.id) + '/documents',
+            );
+            const row = docs.documents?.find((d) => d.id === documentId);
+            if (
+              docs.documents?.length !== 1 ||
+              !row ||
+              row.title !== expectedTitle ||
+              row.originalTitle !== fixture.name ||
+              row.bytes !== fixture.buffer.length ||
+              row.mimeType !== fixture.mimeType ||
+              row.canView !== true ||
+              row.canEdit !== true ||
+              row.canExport !== true
+            )
+              throw Error('ACCESS_EDIT_EXPORT');
+            const roster = await readJson(delegatePage, '/api/patients');
+            const patient = roster.patients?.find((p) => p.id === own.id);
+            if (
+              !patient ||
+              !Array.isArray(patient.capabilities) ||
+              patient.capabilities.length !== 3 ||
+              !['view', 'edit', 'export'].every((action) =>
+                patient.capabilities.some(
+                  (c) =>
+                    c.action === action &&
+                    c.scope?.kind === 'document' &&
+                    c.scope.documentId === documentId,
+                ),
+              )
+            )
+              throw Error('ACCESS_CAPABILITIES');
+            await status(delegatePage, accessPath, 404);
+            if (!reservation) throw Error('ACCESS_FIXTURE');
+            await status(
+              delegatePage,
+              scopePath(own.id) + '/uploads',
+              404,
+              reservation,
+            );
+            if (phase === 'renamed') {
+              const ownDocs = await readJson(
+                ownerPage,
+                scopePath(own.id) + '/documents',
+              );
+              const original = ownDocs.documents?.find(
+                (d) => d.id === documentId,
+              );
+              if (
+                !record.titleAttempt ||
+                original?.title !== editedTitle ||
+                original.originalTitle !== fixture.name ||
+                original.bytes !== fixture.buffer.length ||
+                original.mimeType !== fixture.mimeType
+              )
+                throw Error('ACCESS_ORIGINAL_CHANGED');
+              record.renamed = true;
+              saveJournal(record);
+            }
           } else if (phase === 'view_only') {
             const docs = await readJson(
               delegatePage,
@@ -312,12 +424,13 @@ export async function accessMain(args = process.argv.slice(2)) {
             if (
               !g?.revokedAt ||
               g.recipientPersonId !== other.id ||
-              !exactViewScope(g, documentId)
+              !matchesScope(g, documentId)
             )
               throw Error('ACCESS_REVOCATION');
             record.grantRevoked = true;
             saveJournal(record);
             await deny();
+            await checkRevokedEdit();
             if (phase === 'revoked_access') {
               const list = await readJson(delegatePage, '/api/patients');
               if (list.patients?.some((p) => p.id === own.id))
@@ -330,7 +443,7 @@ export async function accessMain(args = process.argv.slice(2)) {
               );
               if (
                 !trash.documents?.some(
-                  (d) => d.id === documentId && d.title === fixture.name,
+                  (d) => d.id === documentId && d.title === currentTitle(),
                 )
               )
                 throw Error('ACCESS_TRASH');
@@ -348,19 +461,21 @@ export async function accessMain(args = process.argv.slice(2)) {
             delegatePage,
             baseURL,
             fixture,
+            ...(editedTitle ? { editExport: true, editedTitle } : {}),
             ownerPersonId: own.id,
             delegatePersonId: other.id,
             inspect,
             onStep: (step) => {
               record.step = step;
               saveJournal(record);
-              onStep(step);
+              return onStep(step);
             },
           });
           delegateClosed = await signOut(delegatePage, baseURL);
           return { ...result, delegateSessionClosed: delegateClosed };
         } finally {
           ownerPage.off('request', observe);
+          delegatePage.off('request', observeTitle);
         }
       } catch (error) {
         // Keep the exact journal for reconciliation; never replay uncertain mutations.

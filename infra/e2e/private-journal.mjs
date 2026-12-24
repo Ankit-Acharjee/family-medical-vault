@@ -37,3 +37,14 @@ export function createPrivateJournal(path) {
     },
   };
 }
+const uploadFields = ['title', 'mimeType', 'bytes', 'sha256', 'idempotencyKey'];
+/** Whitelist observed upload fields; other request properties are never journaled. */
+export function uploadJournalEntry(body) {
+  if (
+    typeof body?.idempotencyKey !== 'string' ||
+    body.idempotencyKey.length < 1 ||
+    body.idempotencyKey.length > 256
+  )
+    throw Error('LIVE_PRIVATE_JOURNAL');
+  return Object.fromEntries(uploadFields.map((key) => [key, body[key]]));
+}

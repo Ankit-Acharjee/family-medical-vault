@@ -276,6 +276,37 @@ test('HTTP cookies are opaque/HttpOnly; logout and replay fail even if provider 
       ]);
   }));
 
+test('HTTP limiter storage failure is sanitized and retains the session for recovery', async () =>
+  server(async ({ call, jar, store, provider, events }) => {
+    const login = await call('login', {
+      email: 'fixture@example.test',
+      password: 'synthetic-password',
+    });
+    assert.equal(login.status, 200);
+    const session = jar.get('fmv_session');
+    assert.ok(session);
+    const serial = provider.serial;
+    const originalLimit = store.limit;
+    const probe = 'synthetic-private-limiter-probe';
+    store.limit = async () => {
+      throw Error(probe);
+    };
+    try {
+      const unavailable = await call('account');
+      assert.equal(unavailable.status, 503);
+      assert.ok(!(await unavailable.text()).includes(probe));
+      assert.ok(!JSON.stringify(events).includes(probe));
+      assert.equal(provider.serial, serial);
+      assert.equal(jar.get('fmv_session'), session);
+    } finally {
+      store.limit = originalLimit;
+    }
+    const recovered = await call('account');
+    assert.equal(recovered.status, 200);
+    assert.equal((await recovered.json()).email, 'fixture@example.test');
+    assert.equal(jar.get('fmv_session'), session);
+  }));
+
 test('HTTP rate limits are shared by email across supplied forwarded addresses', async () =>
   server(async ({ call }) => {
     for (let i = 0; i < 8; i++)

@@ -1,3 +1,4 @@
+import { verifyAccessAcquisition } from '../support/access-acquisition-database.mjs';
 import { verifyEmergencyQr } from '../support/emergency-qr-database.mjs';
 import { verifyAccountLifecycle } from './support/account-lifecycle.mjs';
 import { verifyCaregiverDescendants } from '../support/caregiver-descendants-database.mjs';
@@ -959,6 +960,11 @@ test('disposable PostgreSQL migration and runtime security lifecycle', async (t)
           },
         ]);
       },
+    );
+
+    await stage(
+      'access reads survive bounded pre-transaction pool acquisition',
+      () => verifyAccessAcquisition(runtimeUrl, vault),
     );
 
     await stage(

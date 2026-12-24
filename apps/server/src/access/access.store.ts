@@ -84,77 +84,83 @@ export class PrismaAccessStore extends AccessStore implements OnModuleDestroy {
     });
   }
   async load(principal: Principal, patientId: string): Promise<AccessSnapshot> {
-    return this.db.$transaction(async (db) => {
-      await assertActivePrincipal(db, principal);
-      const { issuer, subject } = principal;
-      const [clock] = await db.$queryRaw<
-        { now: Date }[]
-      >`SELECT statement_timestamp() AS now`;
-      const [account] = await db.$queryRaw<
-        { id: string }[]
-      >`SELECT id FROM fmv.app_accounts WHERE issuer = ${issuer} AND subject = ${subject}`;
-      const [patient] = await db.$queryRaw<
-        NonNullable<AccessSnapshot['patient']>[]
-      >`
+    return this.db.$transaction(
+      async (db) => {
+        await assertActivePrincipal(db, principal);
+        const { issuer, subject } = principal;
+        const [clock] = await db.$queryRaw<
+          { now: Date }[]
+        >`SELECT statement_timestamp() AS now`;
+        const [account] = await db.$queryRaw<
+          { id: string }[]
+        >`SELECT id FROM fmv.app_accounts WHERE issuer = ${issuer} AND subject = ${subject}`;
+        const [patient] = await db.$queryRaw<
+          NonNullable<AccessSnapshot['patient']>[]
+        >`
         SELECT id, display_name AS "displayName", owner_account_id AS "ownerAccountId" FROM fmv.persons WHERE id = ${patientId}::uuid`;
-      const rows = account
-        ? await db.$queryRaw<GrantRow[]>`
+        const rows = account
+          ? await db.$queryRaw<GrantRow[]>`
         SELECT id, patient_id AS "patientId", grantee_account_id AS "granteeAccountId", actions,
           scope_kind AS "scopeKind", category_id AS "categoryId", document_id AS "documentId",
           expires_at AS "expiresAt", revoked_at AS "revokedAt"
         FROM fmv.access_grants WHERE patient_id = ${patientId}::uuid AND grantee_account_id = ${account.id}::uuid`
-        : [];
-      return {
-        accountId: account?.id ?? null,
-        patient: patient ?? null,
-        grants: rows.map(grant),
-        now: clock!.now,
-      };
-    });
+          : [];
+        return {
+          accountId: account?.id ?? null,
+          patient: patient ?? null,
+          grants: rows.map(grant),
+          now: clock!.now,
+        };
+      },
+      { maxWait: 5000, timeout: 5000 },
+    );
   }
   async list(principal: Principal): Promise<PatientSummary[]> {
-    return this.db.$transaction(async (db) => {
-      await assertActivePrincipal(db, principal);
-      const { issuer, subject } = principal;
-      const [account] = await db.$queryRaw<
-        { id: string }[]
-      >`SELECT id FROM fmv.app_accounts WHERE issuer = ${issuer} AND subject = ${subject}`;
-      if (!account) return [];
-      const patients = await db.$queryRaw<
-        { id: string; displayName: string; ownerAccountId: string | null }[]
-      >`
+    return this.db.$transaction(
+      async (db) => {
+        await assertActivePrincipal(db, principal);
+        const { issuer, subject } = principal;
+        const [account] = await db.$queryRaw<
+          { id: string }[]
+        >`SELECT id FROM fmv.app_accounts WHERE issuer = ${issuer} AND subject = ${subject}`;
+        if (!account) return [];
+        const patients = await db.$queryRaw<
+          { id: string; displayName: string; ownerAccountId: string | null }[]
+        >`
         SELECT p.id, p.display_name AS "displayName", p.owner_account_id AS "ownerAccountId" FROM fmv.persons p
         WHERE p.owner_account_id = ${account.id}::uuid OR EXISTS (
           SELECT 1 FROM fmv.access_grants g WHERE g.patient_id = p.id AND g.grantee_account_id = ${account.id}::uuid
           AND g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at > statement_timestamp()))
         ORDER BY p.display_name, p.id`;
-      const rows = await db.$queryRaw<GrantRow[]>`
+        const rows = await db.$queryRaw<GrantRow[]>`
         SELECT id, patient_id AS "patientId", grantee_account_id AS "granteeAccountId", actions,
           scope_kind AS "scopeKind", category_id AS "categoryId", document_id AS "documentId",
           expires_at AS "expiresAt", revoked_at AS "revokedAt" FROM fmv.access_grants
         WHERE grantee_account_id = ${account.id}::uuid AND revoked_at IS NULL
           AND (expires_at IS NULL OR expires_at > statement_timestamp())`;
-      return patients.flatMap((p) => {
-        const own = p.ownerAccountId === account.id;
-        const active = rows.filter((g) => g.patientId === p.id).map(grant);
-        if (!own && active.length === 0) return [];
-        return [
-          {
-            id: p.id,
-            displayName: p.displayName,
-            relationship: own ? ('self' as const) : ('caregiver' as const),
-            capabilities: own
-              ? permissionActions.map((action) => ({
-                  action,
-                  scope: { kind: 'patient' as const },
-                }))
-              : active.flatMap((g) =>
-                  g.actions.map((action) => ({ action, scope: g.scope })),
-                ),
-          },
-        ];
-      });
-    });
+        return patients.flatMap((p) => {
+          const own = p.ownerAccountId === account.id;
+          const active = rows.filter((g) => g.patientId === p.id).map(grant);
+          if (!own && active.length === 0) return [];
+          return [
+            {
+              id: p.id,
+              displayName: p.displayName,
+              relationship: own ? ('self' as const) : ('caregiver' as const),
+              capabilities: own
+                ? permissionActions.map((action) => ({
+                    action,
+                    scope: { kind: 'patient' as const },
+                  }))
+                : active.flatMap((g) =>
+                    g.actions.map((action) => ({ action, scope: g.scope })),
+                  ),
+            },
+          ];
+        });
+      },
+      { maxWait: 5000, timeout: 5000 },
+    );
   }
   async document(documentId: string) {
     const rows = await this.db.$queryRaw<

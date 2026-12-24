@@ -94,11 +94,15 @@ export class AuthService implements OnModuleDestroy {
   ) {
     const { store } = this.ready();
     const bucket = Math.floor(Date.now() / period);
-    return store.limit(
-      digest(`${scope}:${subject}:${bucket}`),
-      new Date((bucket + 1) * period),
-      maximum,
-    );
+    try {
+      return await store.limit(
+        digest(`${scope}:${subject}:${bucket}`),
+        new Date((bucket + 1) * period),
+        maximum,
+      );
+    } catch {
+      throw new ServiceUnavailableException();
+    }
   }
   async discard(id: string | undefined) {
     if (!validOpaque(id)) return;

@@ -365,17 +365,18 @@ export async function signOut(page, baseURL) {
     return false;
   }
 }
+export function argumentRefusal(error) {
+  return error?.message === 'LIVE_CONFIRMATION_REQUIRED'
+    ? 'Live writes require --run --confirm-development-writes and prior development-test approval.'
+    : 'Invalid live-test arguments.';
+}
 export async function main(args = process.argv.slice(2), flow = null) {
   const steps = flow?.steps ?? liveSteps;
   let mode;
   try {
     mode = parseLiveArgs(args);
   } catch (e) {
-    console.log(
-      e.message === 'LIVE_CONFIRMATION_REQUIRED'
-        ? 'Live writes require --run --confirm-development-writes and prior development-test approval.'
-        : 'Invalid live-test arguments.',
-    );
+    console.log(argumentRefusal(e));
     return 1;
   }
   if (mode === 'help') {
@@ -606,6 +607,7 @@ export async function main(args = process.argv.slice(2), flow = null) {
         'localProcessingOnly',
         'originalIntegrityVerified',
         'embeddedTextAbsent',
+        'titleEdited',
       ]) {
         if (typeof result[key] === 'boolean') report[key] = result[key];
       }

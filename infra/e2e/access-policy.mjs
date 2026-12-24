@@ -26,7 +26,11 @@ export function validateDelegate(values, ownerEmail) {
     throw Error('ACCESS_DISTINCT_ACCOUNTS');
   return credentials;
 }
-export function validateAccessResult(result, completed) {
+export function validateAccessResult(
+  result,
+  completed,
+  expectedSteps = accessSteps,
+) {
   return (
     !!result &&
     result.cleanupRequired === false &&
@@ -36,8 +40,8 @@ export function validateAccessResult(result, completed) {
     [result.completedSteps, completed].every(
       (steps) =>
         Array.isArray(steps) &&
-        steps.length === accessSteps.length &&
-        steps.every((s, i) => s === accessSteps[i]),
+        steps.length === expectedSteps.length &&
+        steps.every((s, i) => s === expectedSteps[i]),
     )
   );
 }

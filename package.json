@@ -37,7 +37,8 @@
     "e2e:access": "node infra/scripts/live-access-e2e.mjs",
     "e2e:text": "node infra/scripts/live-text-e2e.mjs",
     "e2e:ocr": "node infra/scripts/live-ocr-e2e.mjs",
-    "e2e:scan": "node infra/scripts/live-scan-e2e.mjs"
+    "e2e:scan": "node infra/scripts/live-scan-e2e.mjs",
+    "e2e:edit": "node infra/scripts/live-edit-e2e.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

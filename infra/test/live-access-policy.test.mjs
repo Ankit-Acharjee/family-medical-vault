@@ -97,7 +97,10 @@ test('live access CLI requires write confirmation before configuration or networ
   );
   assert.equal(result.status, 1);
   assert.equal(result.stderr, '');
-  assert.match(result.stdout, /no private values printed/);
+  assert.match(
+    result.stdout,
+    /^Live writes require --run --confirm-development-writes/,
+  );
 });
 
 test('UI errors cannot expose an invitation or raw browser failure', async () => {

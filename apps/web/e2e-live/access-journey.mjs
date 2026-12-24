@@ -1,8 +1,10 @@
 import { expect as baseExpect } from '@playwright/test';
+import { downloadAndVerifySha256 } from './owner-journey.mjs';
 
 const expect = baseExpect.configure({ timeout: 30000 });
 const OWNER_NAME = 'FMV E2E OWNER';
 const OPTIONAL_RIGHTS = ['upload', 'edit', 'export', 'manage'];
+const TITLE_PATTERN = /^FMV_E2E_[a-f0-9]{32}\.pdf$/;
 
 function escapeRegex(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -67,6 +69,13 @@ function previewButton(scope, fileName) {
   });
 }
 
+function downloadButton(scope, fileName) {
+  return scope.getByRole('button', {
+    name: `Download ${fileName}`,
+    exact: true,
+  });
+}
+
 function documentsRegion(page, ownerName) {
   return page.getByRole('region', { name: `Documents for ${ownerName}` });
 }
@@ -93,14 +102,23 @@ export async function runAccessJourney({
   delegatePersonId,
   inspect,
   onStep,
+  editExport = false,
+  editedTitle = null,
 }) {
   if (
     !['http://localhost:5173', 'http://127.0.0.1:5173'].includes(baseURL) ||
     !/^[a-f0-9-]{36}$/i.test(ownerPersonId ?? '') ||
     !/^[a-f0-9-]{36}$/i.test(delegatePersonId ?? '') ||
     ownerPersonId === delegatePersonId ||
-    !/^FMV_E2E_[a-f0-9]{32}\.pdf$/.test(fixture?.name ?? '') ||
-    fixture?.mimeType !== 'application/pdf'
+    !TITLE_PATTERN.test(fixture?.name ?? '') ||
+    fixture?.mimeType !== 'application/pdf' ||
+    typeof editExport !== 'boolean' ||
+    (editExport &&
+      (typeof editedTitle !== 'string' ||
+        !TITLE_PATTERN.test(editedTitle) ||
+        editedTitle === fixture.name ||
+        typeof fixture?.sha256 !== 'string' ||
+        !/^[a-f0-9]{64}$/i.test(fixture.sha256)))
   )
     throw Error('LIVE_STEP_upload');
   const completedSteps = [];
@@ -109,12 +127,21 @@ export async function runAccessJourney({
   let grantRevoked = false;
   let documentId = '';
   let inviteLink = '';
+  let activeTitle = fixture.name;
+  let titleEdited = false;
+  let originalIntegrityVerified = false;
 
   async function runStep(code, action) {
     activeStep = code;
     await action();
     await onStep?.(code);
     completedSteps.push(code);
+  }
+
+  async function downloadAndVerify(scope, title) {
+    const btn = downloadButton(scope, title);
+    await expect(btn).toBeVisible();
+    await downloadAndVerifySha256(delegatePage, btn, fixture.sha256);
   }
 
   try {
@@ -158,11 +185,19 @@ export async function runAccessJourney({
 
       const familyRegion = familyAccessRegion(ownerPage);
       await expect(familyRegion).toBeVisible();
+      const checkedRights = editExport
+        ? new Set(['edit', 'export'])
+        : new Set();
       await familyRegion.getByRole('checkbox', { name: /\bview\b/i }).check();
       for (const right of OPTIONAL_RIGHTS) {
-        await familyRegion
-          .getByRole('checkbox', { name: new RegExp(`\\b${right}\\b`, 'i') })
-          .uncheck();
+        const checkbox = familyRegion.getByRole('checkbox', {
+          name: new RegExp(`\\b${right}\\b`, 'i'),
+        });
+        if (checkedRights.has(right)) {
+          await checkbox.check();
+        } else {
+          await checkbox.uncheck();
+        }
       }
 
       await familyRegion
@@ -223,14 +258,14 @@ export async function runAccessJourney({
       await inspect('approved');
     });
 
-    await runStep('view_only', async () => {
+    await runStep(editExport ? 'edit_export' : 'view_only', async () => {
       await delegatePage.goto(appUrl(baseURL, '/#documents'));
       await delegatePage.reload();
       await ensurePatientSelected(delegatePage, OWNER_NAME);
 
       const delegateDocs = documentsRegion(delegatePage, OWNER_NAME);
       await expect(delegateDocs).toBeVisible();
-      await previewButton(delegateDocs, fixture.name).click();
+      await previewButton(delegateDocs, activeTitle).click();
 
       const previewDialog = delegatePage.getByRole('dialog', {
         name: 'Document preview',
@@ -239,7 +274,7 @@ export async function runAccessJourney({
       const frame = previewDialog
         .locator('iframe')
         .and(
-          previewDialog.getByTitle(`Preview ${fixture.name}`, { exact: true }),
+          previewDialog.getByTitle(`Preview ${activeTitle}`, { exact: true }),
         );
       await expect(frame).toBeVisible();
       await previewDialog
@@ -247,13 +282,43 @@ export async function runAccessJourney({
         .click();
       await expect(previewDialog).toBeHidden();
 
-      await expect(
-        delegateDocs.getByRole('button', {
-          name: `Download ${fixture.name}`,
+      if (!editExport) {
+        await expect(downloadButton(delegateDocs, activeTitle)).toHaveCount(0);
+        await inspect('view_only');
+        return;
+      }
+
+      await inspect('authorized');
+      await downloadAndVerify(delegateDocs, activeTitle);
+
+      await delegateDocs
+        .getByRole('button', {
+          name: `Edit title ${activeTitle}`,
           exact: true,
-        }),
-      ).toHaveCount(0);
-      await inspect('view_only');
+        })
+        .click();
+
+      const editTitleDialog = delegatePage.getByRole('dialog', {
+        name: 'Edit document title',
+      });
+      await expect(editTitleDialog).toBeVisible();
+      await editTitleDialog.getByLabel('Document title').fill(editedTitle);
+      await editTitleDialog
+        .getByRole('button', { name: 'Save title', exact: true })
+        .click();
+      await expect(editTitleDialog).toBeHidden();
+      await expect(
+        delegatePage.getByText('Document title updated.').first(),
+      ).toBeVisible();
+      await expect(previewButton(delegateDocs, editedTitle)).toBeVisible();
+      await expect(previewButton(delegateDocs, activeTitle)).toHaveCount(0);
+
+      activeTitle = editedTitle;
+      await inspect('renamed');
+
+      await downloadAndVerify(delegateDocs, activeTitle);
+      titleEdited = true;
+      originalIntegrityVerified = true;
     });
 
     await runStep('revoke', async () => {
@@ -281,19 +346,22 @@ export async function runAccessJourney({
       await delegatePage.evaluate(() =>
         globalThis.dispatchEvent(new globalThis.Event('focus')),
       );
-      await expect(previewButton(delegatePage, fixture.name)).toHaveCount(0);
+      await expect(previewButton(delegatePage, activeTitle)).toHaveCount(0);
       await inspect('revoked_access');
     });
 
     await runStep('cleanup', async () => {
       await ownerPage.goto(appUrl(baseURL, '/#documents'));
+      if (editExport) {
+        await ownerPage.reload();
+      }
       await ensurePatientSelected(ownerPage, OWNER_NAME);
 
       const ownerDocs = documentsRegion(ownerPage, OWNER_NAME);
       await expect(ownerDocs).toBeVisible();
       await ownerDocs
         .getByRole('button', {
-          name: `Move to Trash ${fixture.name}`,
+          name: `Move to Trash ${activeTitle}`,
           exact: true,
         })
         .click();
@@ -306,7 +374,7 @@ export async function runAccessJourney({
         .getByRole('button', { name: 'Move to Trash', exact: true })
         .click();
       await expect(trashDialog).toBeHidden();
-      await expect(previewButton(ownerDocs, fixture.name)).toHaveCount(0);
+      await expect(previewButton(ownerDocs, activeTitle)).toHaveCount(0);
 
       await inspect('trashed');
       leftInTrash = true;
@@ -317,6 +385,7 @@ export async function runAccessJourney({
       cleanupRequired: false,
       leftInTrash: true,
       grantRevoked: true,
+      ...(editExport ? { titleEdited, originalIntegrityVerified } : {}),
     };
   } catch (rawError) {
     await closeOpenDialogs(ownerPage);

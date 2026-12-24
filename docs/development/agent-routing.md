@@ -1,4 +1,14 @@
-# Mixed agent routing — 30 November 2026
+# Agent routing
+
+## Current primary engine — 24 December 2026
+- Primary engine: Claude Code 2.1.358 with Opus 5.5; tools disabled, source-only.
+- Outbound to team account: only necessary source/diff, per user approval.
+- Never sent: credentials, private config, or records.
+- Coordinator owns local execution, Git, and hosted gates.
+- No fallback to any other engine without explicit permission.
+
+
+## Earlier mixed-agent routing — 30 November 2026
 
 User adds Antigravity CLI to the existing Codex/OpenCode pool. This is workflow tooling, not an application dependency or hosted service. The routing plan is approved; AUTH-07 implementation has resumed. Bounded Flash High and Hydrogen reviews plus a Hydrogen Medium presentation implementation have completed; broader model roles remain provisional.
 
