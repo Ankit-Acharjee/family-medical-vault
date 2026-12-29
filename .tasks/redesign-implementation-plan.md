@@ -143,3 +143,10 @@ Scope: apply the approved Home design, with its final colour scheme, to every sc
 3. Default person: open the signed-in user's own profile; switching stays in the header.
 4. Bell: omitted until a notifications feature exists; the header shows the person switcher and search.
 5. Defaults applied without a question: document-type colour derives from category; Account and theme move to the person sheet (phone) and rail footer (desktop); no service worker; keep the 767px breakpoint.
+
+## Progress checkpoint
+
+- Phase 1 (tokens, fonts, theme): done, `b9c7fdb`.
+- Phase 2 (shell: rail, tab bar, Health segments, bottom sheets): done in the commit after `b9c7fdb`.
+- Next runnable: Phase 3 (Home on phone and desktop; default to the user's own profile on first load).
+- Known failures not caused by the redesign: related-documents 254/272/290/307 (also fail on the baseline); image-ocr 575 and pdf-extraction 509 are flaky under load or cold dev-server pre-bundle.

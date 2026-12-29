@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { goTo, healthSegment, navLink, shellPages } from './support/shell';
 
 // Presentation checks use a synthetic authenticated account; auth flows have separate tests.
 test.beforeEach(async ({ page }) => {
@@ -15,14 +16,6 @@ test.beforeEach(async ({ page }) => {
     route.fulfill({ json: { patients: [] } }),
   );
 });
-
-const navigationItems = [
-  'Overview',
-  'Documents',
-  'Trends',
-  'Medications',
-  'Family Access',
-];
 
 test('light default, theme persistence, and no stored patient data', async ({
   page,
@@ -42,29 +35,20 @@ test('light default, theme persistence, and no stored patient data', async ({
 
 test('all destinations reachable, with browser history and no clinical fixtures', async ({
   page,
-  isMobile,
 }) => {
   await page.goto('/');
-  const nav = page.getByRole('navigation', {
-    name: isMobile ? 'Mobile navigation' : 'Main navigation',
-    exact: true,
-  });
-  for (const name of navigationItems) {
-    const link = nav.getByRole('link', {
-      name:
-        isMobile &&
-        ['Overview', 'Documents', 'Medications', 'Family Access'].includes(name)
-          ? {
-              Overview: 'Home (Overview)',
-              Documents: 'Docs (Documents)',
-              Medications: 'Meds (Medications)',
-              'Family Access': 'Family (Family Access)',
-            }[name]!
-          : name,
-      exact: true,
-    });
-    await link.click();
+  for (const name of shellPages) {
+    const link = await goTo(page, name);
     await expect(link).toHaveAttribute('aria-current', 'page');
+    if (name === 'Trends' || name === 'Medications') {
+      await expect(healthSegment(page, name)).toHaveAttribute(
+        'aria-current',
+        'true',
+      );
+      await expect(
+        healthSegment(page, name === 'Trends' ? 'Medications' : 'Trends'),
+      ).not.toHaveAttribute('aria-current', /.+/);
+    }
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
     if (name !== 'Overview')
       await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
@@ -121,7 +105,7 @@ test('patient and upload entries explain unavailable access with keyboard-safe d
   ).toBeFocused();
 });
 
-test('skip link focuses main and desktop navigation expands without hover', async ({
+test('skip link focuses main and the desktop rail labels every destination', async ({
   page,
   isMobile,
 }) => {
@@ -136,44 +120,23 @@ test('skip link focuses main and desktop navigation expands without hover', asyn
     ).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('main')).toBeFocused();
-    await page.getByRole('button', { name: 'Expand navigation' }).click();
-    await expect(
-      page.getByRole('button', { name: 'Collapse navigation' }),
-    ).toBeVisible();
-    await page.getByRole('button', { name: 'Collapse navigation' }).click();
+    for (const name of shellPages.filter((page) => page !== 'Medications')) {
+      const label = navLink(page, name).locator('span');
+      await expect(label).toBeVisible();
+      await expect(label).toHaveText(name === 'Trends' ? 'Health' : name);
+    }
   }
 });
 
 for (const theme of ['light', 'dark'] as const) {
   test(`${theme} theme passes automated WCAG checks on every destination and dialog`, async ({
     page,
-    isMobile,
   }) => {
     await page.goto('/');
     if (theme === 'dark')
       await page.getByRole('button', { name: 'Switch to dark theme' }).click();
-    const nav = page.getByRole('navigation', {
-      name: isMobile ? 'Mobile navigation' : 'Main navigation',
-      exact: true,
-    });
-    for (const name of navigationItems) {
-      await nav
-        .getByRole('link', {
-          name:
-            isMobile &&
-            ['Overview', 'Documents', 'Medications', 'Family Access'].includes(
-              name,
-            )
-              ? {
-                  Overview: 'Home (Overview)',
-                  Documents: 'Docs (Documents)',
-                  Medications: 'Meds (Medications)',
-                  'Family Access': 'Family (Family Access)',
-                }[name]!
-              : name,
-          exact: true,
-        })
-        .click();
+    for (const name of shellPages) {
+      await goTo(page, name);
       await page
         .getByRole('button', { name: 'Upload', exact: true })
         .evaluate(async (element) => {
@@ -215,28 +178,21 @@ test('narrow layouts, 200% equivalent zoom, and touch targets remain usable', as
       page.getByRole('button', { name: 'Upload', exact: true }),
     ).toBeVisible();
     if (width < 768) {
-      for (const name of navigationItems) {
-        const box = await page
+      const targets = [
+        ...shellPages
+          .filter((name) => name !== 'Medications')
+          .map((name) => navLink(page, name)),
+        page
           .getByRole('navigation', { name: 'Mobile navigation' })
-          .getByRole('link', {
-            name:
-              width < 768 &&
-              [
-                'Overview',
-                'Documents',
-                'Medications',
-                'Family Access',
-              ].includes(name)
-                ? {
-                    Overview: 'Home (Overview)',
-                    Documents: 'Docs (Documents)',
-                    Medications: 'Meds (Medications)',
-                    'Family Access': 'Family (Family Access)',
-                  }[name]!
-                : name,
-            exact: true,
-          })
-          .boundingBox();
+          .getByRole('button', { name: 'Upload', exact: true }),
+      ];
+      await goTo(page, 'Trends');
+      targets.push(
+        healthSegment(page, 'Trends'),
+        healthSegment(page, 'Medications'),
+      );
+      for (const target of targets) {
+        const box = await target.boundingBox();
         expect(box?.width).toBeGreaterThanOrEqual(44);
         expect(box?.height).toBeGreaterThanOrEqual(44);
       }
@@ -264,4 +220,68 @@ test('reduced motion and blocked storage keep navigation and theme usable', asyn
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Documents');
   await page.getByRole('button', { name: 'Switch to dark theme' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+});
+
+test('Health keeps the open segment and old hashes open the matching segment', async ({
+  page,
+}) => {
+  await page.goto('/#medications');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    'Medications',
+  );
+  await navLink(page, 'Medications').click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    'Medications',
+  );
+  await healthSegment(page, 'Trends').click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Trends');
+  await expect(page).toHaveTitle('Trends | Family Medical Vault');
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+});
+
+test('desktop rail switches the active person with an explicit choice', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'The people list lives in the desktop rail.');
+  const capabilities = [{ action: 'view', scope: { kind: 'patient' } }];
+  await page.route('**/api/patients', (route) =>
+    route.fulfill({
+      json: {
+        patients: [
+          {
+            id: 'patient-a',
+            displayName: 'Fixture Alice',
+            relationship: 'self',
+            capabilities,
+          },
+          {
+            id: 'patient-b',
+            displayName: 'Fixture Bob',
+            relationship: 'caregiver',
+            capabilities,
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto('/');
+  const people = page.getByRole('list', { name: 'Viewing records of' });
+  const alice = people.getByRole('button', { name: /Fixture Alice/ });
+  const bob = people.getByRole('button', { name: /Fixture Bob/ });
+  await expect(alice).toHaveAttribute('aria-pressed', 'false');
+  await expect(bob).toHaveAttribute('aria-pressed', 'false');
+  await expect(
+    page.getByRole('button', { name: 'Select patient: No patient selected' }),
+  ).toBeVisible();
+  await bob.click();
+  await expect(bob).toHaveAttribute('aria-pressed', 'true');
+  await expect(alice).toHaveAttribute('aria-pressed', 'false');
+  await expect(
+    page.getByRole('button', { name: 'Select patient: Fixture Bob' }),
+  ).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(people).toBeVisible();
+  await expect(bob).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.evaluate(() => Object.keys(sessionStorage))).toEqual([]);
 });

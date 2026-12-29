@@ -302,7 +302,7 @@ test('Back then ordinary Documents navigation does not replay a consumed Overvie
       exact: true,
     })
     .getByRole('link', {
-      name: isMobile ? 'Docs (Documents)' : 'Documents',
+      name: 'Documents',
       exact: true,
     })
     .click();

@@ -1,22 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Activity,
   ArrowRight,
   ChevronDown,
   FileText,
-  FolderOpen,
-  HeartPulse,
-  LayoutDashboard,
+  House,
   LockKeyhole,
   Moon,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Pill,
+  Plus,
   Search,
   Sun,
-  TrendingUp,
   Upload,
-  Users,
   UserRound,
+  Users,
 } from 'lucide-react';
 import { Button } from './components/ui/button';
 import { Input } from './components/ui/input';
@@ -43,18 +39,32 @@ import './styles.css';
 import './overview.css';
 
 const destinations = [
-  { id: 'overview', label: 'Overview', short: 'Home', icon: LayoutDashboard },
-  { id: 'documents', label: 'Documents', short: 'Docs', icon: FolderOpen },
-  { id: 'trends', label: 'Trends', short: 'Trends', icon: TrendingUp },
-  { id: 'medications', label: 'Medications', short: 'Meds', icon: Pill },
+  { id: 'overview', label: 'Overview', short: 'Home', icon: House },
+  { id: 'documents', label: 'Documents', short: 'Documents', icon: FileText },
+  { id: 'health', label: 'Health', short: 'Health', icon: Activity },
   { id: 'family-access', label: 'Family Access', short: 'Family', icon: Users },
 ];
-const readDestination = () =>
-  destinations.some(
-    ({ id }) => id === window.location.hash.slice(1).split('?')[0],
-  )
-    ? window.location.hash.slice(1).split('?')[0]!
-    : 'overview';
+// Old #trends / #medications hashes open the matching Health segment.
+const healthSegments = [
+  { id: 'trends', label: 'Trends' },
+  { id: 'medications', label: 'Medications' },
+] as const;
+type HealthSegment = (typeof healthSegments)[number]['id'];
+const currentHash = () => window.location.hash.slice(1).split('?')[0] ?? '';
+const readDestination = () => {
+  const hash = currentHash();
+  if (hash === 'trends' || hash === 'medications') return 'health';
+  return destinations.some(({ id }) => id === hash) ? hash : 'overview';
+};
+const readHealthSegment = (): HealthSegment =>
+  currentHash() === 'medications' ? 'medications' : 'trends';
+const initials = (name: string) =>
+  name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? '')
+    .join('');
 const states: Record<
   string,
   { title: string; description: string; note: string }
@@ -64,18 +74,6 @@ const states: Record<
     description:
       'Select a patient to view their medical documents. Original records will be the starting point for their health history.',
     note: 'Documents are organized for the selected patient.',
-  },
-  trends: {
-    title: 'A clearer view over time',
-    description:
-      'Select a patient to explore trends from verified medical records when they become available.',
-    note: 'Clinical values need a source and context.',
-  },
-  medications: {
-    title: 'Keep medications in context',
-    description:
-      'Select a patient to view medication information from their records when it becomes available.',
-    note: 'Medication information belongs to the selected patient.',
   },
   'family-access': {
     title: 'Care starts with the right access',
@@ -87,7 +85,8 @@ const states: Record<
 
 export default function App() {
   const [destination, setDestination] = useState(readDestination);
-  const [expanded, setExpanded] = useState(false);
+  const [healthSegment, setHealthSegment] =
+    useState<HealthSegment>(readHealthSegment);
   const [dialog, setDialog] = useState<'patient' | 'upload' | null>(null);
   const [uploadStep, setUploadStep] = useState<'patient' | 'files'>('patient');
   const [listRevision, setListRevision] = useState(0);
@@ -115,7 +114,17 @@ export default function App() {
     patientId: string;
     potentialDuplicate: boolean;
   } | null>(null);
-  const { selectedPatient, loading: patientsLoading } = usePatientContext();
+  const {
+    patients,
+    selectedPatient,
+    selectPatient,
+    loading: patientsLoading,
+  } = usePatientContext();
+  // Keep the last known list mounted during background refreshes.
+  const [railPatients, setRailPatients] = useState(patients);
+  useEffect(() => {
+    if (!patientsLoading) setRailPatients(patients);
+  }, [patients, patientsLoading]);
   useEffect(() => {
     if (patientsLoading) return;
     if (searchDraft && searchDraft.patientId !== selectedPatient?.id)
@@ -175,38 +184,52 @@ export default function App() {
         setDocumentOpen(null);
       }
       setDestination(next);
+      if (currentHash() !== 'health') setHealthSegment(readHealthSegment());
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
   const active = destinations.find(({ id }) => id === destination)!;
-  const previousDestination = useRef(destination);
+  // Health keeps each segment's own page title so deep links stay specific.
+  const pageLabel =
+    destination === 'health'
+      ? healthSegments.find(({ id }) => id === healthSegment)!.label
+      : active.label;
+  const page = `${destination}:${destination === 'health' ? healthSegment : ''}`;
+  const previousPage = useRef(page);
   useEffect(() => {
-    document.title = `${active.label} | Family Medical Vault`;
-    if (previousDestination.current !== destination) {
-      previousDestination.current = destination;
+    document.title = `${pageLabel} | Family Medical Vault`;
+    if (previousPage.current !== page) {
+      previousPage.current = page;
       document.getElementById('page-title')?.focus({ preventScroll: true });
       window.scrollTo({ top: 0, behavior: 'instant' });
     }
-  }, [destination, active.label]);
+  }, [page, pageLabel]);
   const currentState = states[destination];
-  const navigation = (mobile = false) =>
-    destinations.map(({ id, label, short, icon: Icon }) => (
-      <a
-        key={id}
-        href={`#${id}`}
-        aria-label={mobile && short !== label ? `${short} (${label})` : label}
-        aria-current={destination === id ? 'page' : undefined}
-        title={label}
-        className="nav-link"
-      >
-        <Icon aria-hidden="true" size={20} />
-        <span>{mobile ? short : label}</span>
-      </a>
-    ));
+  const navLink = (
+    { id, label, short, icon: Icon }: (typeof destinations)[number],
+    mobile: boolean,
+  ) => (
+    <a
+      key={id}
+      href={`#${id}`}
+      aria-label={mobile && short !== label ? `${short} (${label})` : label}
+      aria-current={destination === id ? 'page' : undefined}
+      className="nav-link"
+    >
+      <Icon aria-hidden="true" size={mobile ? 22 : 19} />
+      <span>{mobile ? short : label}</span>
+    </a>
+  );
+  const uploadLabel = (
+    <>
+      <Upload size={18} aria-hidden="true" />
+      <span>Upload</span>
+    </>
+  );
   return (
     <div
-      className={`app-shell${expanded ? ' rail-expanded' : ''}${destination === 'overview' ? ' overview-screen' : ''}`}
+      className={`app-shell${destination === 'overview' ? ' overview-screen' : ''}`}
     >
       <a
         className="skip-link"
@@ -219,24 +242,48 @@ export default function App() {
         Skip to main content
       </a>
       <aside className="desktop-rail" aria-label="Application sidebar">
-        <a
-          className="brand-mark"
-          href="#overview"
-          aria-label="Family Medical Vault overview"
-        >
-          <HeartPulse aria-hidden="true" size={25} />
-          <span>Family Medical Vault</span>
-        </a>
-        <nav aria-label="Main navigation">{navigation()}</nav>
+        <div className="brand-mark">
+          <a className="brand-word" href="#overview">
+            Medical <em>Vault</em>
+          </a>
+          <span className="brand-sub">Family records</span>
+        </div>
+        <nav aria-label="Main navigation">
+          {destinations.map((item) => navLink(item, false))}
+        </nav>
+        {railPatients.length > 0 && (
+          <div className="rail-people">
+            <p id="rail-people-title">Viewing records of</p>
+            <ul aria-labelledby="rail-people-title">
+              {railPatients.map((patient) => (
+                <li key={patient.id}>
+                  <button
+                    type="button"
+                    className="rail-person"
+                    aria-pressed={selectedPatient?.id === patient.id}
+                    disabled={patientsLoading}
+                    onClick={() => selectPatient(patient.id)}
+                  >
+                    <span className="person-initials" aria-hidden="true">
+                      {initials(patient.displayName)}
+                    </span>
+                    <span className="rail-person__name">
+                      {patient.displayName}
+                    </span>
+                    <span className="rail-person__role">
+                      {patient.relationship === 'self' ? 'You' : 'Shared'}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <div className="rail-footer">
-          <Button
-            className="icon-button"
-            variant="ghost"
-            onClick={() => setExpanded(!expanded)}
-            aria-label={expanded ? 'Collapse navigation' : 'Expand navigation'}
-          >
-            {expanded ? <PanelLeftClose /> : <PanelLeftOpen />}
-          </Button>
+          <a className="nav-link" href="#account">
+            <UserRound aria-hidden="true" size={19} />
+            <span>Account</span>
+          </a>
         </div>
       </aside>
       <div className="workspace">
@@ -247,8 +294,16 @@ export default function App() {
             onClick={() => openDialog('patient')}
             aria-label={`Select patient: ${selectedPatient?.displayName ?? 'No patient selected'}`}
           >
-            <span className="patient-avatar">
-              <Users size={20} aria-hidden="true" />
+            <span
+              className="patient-avatar"
+              aria-hidden="true"
+              data-initials={
+                selectedPatient
+                  ? initials(selectedPatient.displayName)
+                  : undefined
+              }
+            >
+              {!selectedPatient && <Users size={18} />}
             </span>
             <span className="patient-copy">
               <span className="control-label">Select patient</span>{' '}
@@ -259,7 +314,13 @@ export default function App() {
             <ChevronDown size={16} aria-hidden="true" />
           </Button>
           <div className="header-actions">
-            <Button asChild variant="ghost" size="icon" aria-label="Account">
+            <Button
+              asChild
+              variant="ghost"
+              size="icon"
+              className="header-account"
+              aria-label="Account"
+            >
               <a href="#account">
                 <UserRound aria-hidden="true" size={20} />
               </a>
@@ -280,93 +341,96 @@ export default function App() {
               className="upload-button"
               onClick={() => openDialog('upload')}
             >
-              <Upload size={18} aria-hidden="true" />
-              <span>Upload</span>
+              {uploadLabel}
             </Button>
           </div>
         </header>
-        {destination !== 'documents' &&
-          destination !== 'trends' &&
-          destination !== 'medications' && (
-            <div className="search-strip">
-              <form
-                className="search-field overview-search"
-                role="search"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  if (
-                    !selectedPatient ||
-                    patientsLoading ||
-                    searchDraft?.patientId !== selectedPatient.id ||
-                    !searchDraft.query.trim()
-                  )
-                    return;
-                  setDocumentSearch({
-                    patientId: selectedPatient.id,
-                    query: searchDraft.query.trim(),
-                  });
-                  setDocumentOpen(null);
-                  setSearchDraft(null);
-                  window.location.hash = 'documents';
+        {destination !== 'documents' && destination !== 'health' && (
+          <div className="search-strip">
+            <form
+              className="search-field overview-search"
+              role="search"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (
+                  !selectedPatient ||
+                  patientsLoading ||
+                  searchDraft?.patientId !== selectedPatient.id ||
+                  !searchDraft.query.trim()
+                )
+                  return;
+                setDocumentSearch({
+                  patientId: selectedPatient.id,
+                  query: searchDraft.query.trim(),
+                });
+                setDocumentOpen(null);
+                setSearchDraft(null);
+                window.location.hash = 'documents';
+              }}
+            >
+              <Search size={18} aria-hidden="true" />
+              <Input
+                aria-label="Search documents"
+                aria-describedby="search-help"
+                placeholder="Search documents"
+                type="search"
+                maxLength={200}
+                autoComplete="off"
+                spellCheck={false}
+                value={
+                  searchDraft?.patientId === selectedPatient?.id
+                    ? (searchDraft?.query ?? '')
+                    : ''
+                }
+                onChange={(event) => {
+                  if (selectedPatient && !patientsLoading)
+                    setSearchDraft({
+                      patientId: selectedPatient.id,
+                      query: event.target.value,
+                    });
                 }}
+                disabled={!selectedPatient || patientsLoading}
+              />
+              <Button
+                type="submit"
+                variant="ghost"
+                className="overview-search-submit"
+                aria-label="Search selected patient documents"
+                disabled={
+                  !selectedPatient ||
+                  patientsLoading ||
+                  searchDraft?.patientId !== selectedPatient.id ||
+                  !searchDraft.query.trim()
+                }
               >
-                <Search size={18} aria-hidden="true" />
-                <Input
-                  aria-label="Search documents"
-                  aria-describedby="search-help"
-                  placeholder="Search documents"
-                  type="search"
-                  maxLength={200}
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={
-                    searchDraft?.patientId === selectedPatient?.id
-                      ? (searchDraft?.query ?? '')
-                      : ''
-                  }
-                  onChange={(event) => {
-                    if (selectedPatient && !patientsLoading)
-                      setSearchDraft({
-                        patientId: selectedPatient.id,
-                        query: event.target.value,
-                      });
-                  }}
-                  disabled={!selectedPatient || patientsLoading}
-                />
-                <Button
-                  type="submit"
-                  variant="ghost"
-                  className="overview-search-submit"
-                  aria-label="Search selected patient documents"
-                  disabled={
-                    !selectedPatient ||
-                    patientsLoading ||
-                    searchDraft?.patientId !== selectedPatient.id ||
-                    !searchDraft.query.trim()
-                  }
-                >
-                  <ArrowRight size={18} aria-hidden="true" />
-                </Button>
-              </form>
-              <p id="search-help">
-                {selectedPatient
-                  ? 'Search this patient’s document names and saved text.'
-                  : 'Select a patient to search their documents.'}
-              </p>
-            </div>
-          )}
+                <ArrowRight size={18} aria-hidden="true" />
+              </Button>
+            </form>
+            <p id="search-help">
+              {selectedPatient
+                ? 'Search this patient’s document names and saved text.'
+                : 'Select a patient to search their documents.'}
+            </p>
+          </div>
+        )}
         <main id="main-content" tabIndex={-1}>
           <div className="page-heading">
-            <div>
-              <p className="eyebrow">FAMILY MEDICAL VAULT</p>
-              <h1 id="page-title" tabIndex={-1}>
-                {active.label}
-              </h1>
-            </div>
-            <span className="context-label">
-              <span className="context-dot" />
-              {selectedPatient?.displayName ?? 'No patient selected'}
-            </span>
+            <h1 id="page-title" tabIndex={-1}>
+              {pageLabel}
+            </h1>
+            {destination === 'health' && (
+              <nav className="segment-nav" aria-label="Health sections">
+                {healthSegments.map(({ id, label }) => (
+                  <a
+                    key={id}
+                    href={`#${id}`}
+                    aria-current={healthSegment === id ? 'true' : undefined}
+                  >
+                    {label}
+                  </a>
+                ))}
+              </nav>
+            )}
           </div>
           {uploadNotice &&
             uploadNotice.patientId === selectedPatient?.id &&
@@ -466,9 +530,9 @@ export default function App() {
               refreshRevision={listRevision}
               onRequestUpload={() => openDialog('upload')}
             />
-          ) : destination === 'trends' ? (
+          ) : destination === 'health' && healthSegment === 'trends' ? (
             <TrendsPanel onRequestPatient={() => openDialog('patient')} />
-          ) : destination === 'medications' ? (
+          ) : destination === 'health' ? (
             <MedicationsPanel onRequestPatient={() => openDialog('patient')} />
           ) : currentState ? (
             <ResourceState
@@ -476,7 +540,7 @@ export default function App() {
               title={currentState.title}
               description={
                 selectedPatient
-                  ? `${active.label} information is not available yet.`
+                  ? `${pageLabel} information is not available yet.`
                   : currentState.description
               }
               icon={<active.icon size={28} aria-hidden="true" />}
@@ -498,7 +562,18 @@ export default function App() {
         </main>
       </div>
       <nav className="mobile-nav" aria-label="Mobile navigation">
-        {navigation(true)}
+        {destinations.slice(0, 2).map((item) => navLink(item, true))}
+        <button
+          type="button"
+          className="mobile-add"
+          onClick={() => openDialog('upload')}
+        >
+          <span className="mobile-add__icon" aria-hidden="true">
+            <Plus size={18} />
+          </span>
+          <span>Upload</span>
+        </button>
+        {destinations.slice(2).map((item) => navLink(item, true))}
       </nav>
       <Dialog
         open={dialog !== null}

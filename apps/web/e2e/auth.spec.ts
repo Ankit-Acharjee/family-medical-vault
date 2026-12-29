@@ -155,7 +155,7 @@ test('anonymous login, account view and logout use same-origin mocked requests',
   await page.getByLabel('Password').fill('fixture-password');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
-  await page.locator('a[href="#account"]').click();
+  await page.getByRole('link', { name: 'Account', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: 'Your account' }),
   ).toBeVisible();

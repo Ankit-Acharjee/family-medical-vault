@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { navLink, shellPages } from './support/shell';
 
 // Overview presentation uses only a synthetic authenticated account.
 test.beforeEach(async ({ page }) => {
@@ -16,13 +17,6 @@ test.beforeEach(async ({ page }) => {
 });
 
 const widths = [320, 375, 390, 430, 1280, 1440];
-const navigationItems = [
-  'Overview',
-  'Documents',
-  'Trends',
-  'Medications',
-  'Family Access',
-];
 
 async function expectCenterHittable(
   locator: import('@playwright/test').Locator,
@@ -107,26 +101,8 @@ for (const theme of ['light', 'dark'] as const) {
         await expectCenterHittable(target);
       }
 
-      const nav = page.getByRole('navigation', {
-        name: mobile ? 'Mobile navigation' : 'Main navigation',
-        exact: true,
-      });
-      for (const name of navigationItems) {
-        const link = nav.getByRole('link', {
-          name:
-            mobile &&
-            ['Overview', 'Documents', 'Medications', 'Family Access'].includes(
-              name,
-            )
-              ? {
-                  Overview: 'Home (Overview)',
-                  Documents: 'Docs (Documents)',
-                  Medications: 'Meds (Medications)',
-                  'Family Access': 'Family (Family Access)',
-                }[name]!
-              : name,
-          exact: true,
-        });
+      for (const name of shellPages.filter((page) => page !== 'Medications')) {
+        const link = navLink(page, name);
         const box = await link.boundingBox();
         expect(box, `navigation target missing at ${width}px`).not.toBeNull();
         expect(
