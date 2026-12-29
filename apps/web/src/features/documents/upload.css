@@ -64,14 +64,14 @@
   width: 100%;
   min-height: 44px;
   padding: 0 12px;
-  border: 1px solid var(--fmv-border-strong);
+  border: 1px solid var(--fmv-input-border);
   border-radius: 12px;
   color: var(--fmv-text);
   background: var(--fmv-surface);
 }
 .document-upload__select:focus-visible,
 .document-upload__picker:focus-within {
-  outline: 2px solid var(--fmv-focus);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 .document-upload__picker {

@@ -10,9 +10,9 @@
     transparent
   );
   --account-ambient-base: var(--fmv-bg-subtle);
-  --account-cta: var(--fmv-primary);
-  --account-cta-end: var(--fmv-primary-hover);
-  --account-cta-text: var(--fmv-on-primary);
+  --account-cta: var(--fmv-primary-solid);
+  --account-cta-end: var(--fmv-primary-solid-hover);
+  --account-cta-text: var(--fmv-on-primary-solid);
   background:
     radial-gradient(
       ellipse at 80% 35%,
@@ -39,9 +39,6 @@
     transparent
   );
   --account-ambient-base: var(--fmv-bg);
-  --account-cta: oklch(from var(--fmv-primary) calc(l * 0.84) c h);
-  --account-cta-end: oklch(from var(--fmv-primary) calc(l * 0.76) c h);
-  --account-cta-text: var(--fmv-text);
 }
 
 .account-screen .auth-panel {

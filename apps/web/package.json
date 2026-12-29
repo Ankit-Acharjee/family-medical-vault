@@ -13,7 +13,8 @@
   },
   "dependencies": {
     "@fmv/contracts": "workspace:*",
-    "@fontsource-variable/inter": "5.3.0",
+    "@fontsource-variable/instrument-sans": "5.3.0",
+    "@fontsource/instrument-serif": "5.3.0",
     "@radix-ui/react-dialog": "1.3.1",
     "@radix-ui/react-slot": "1.5.0",
     "@tesseract.js-data/eng": "1.0.0",

@@ -135,3 +135,11 @@ Scope: apply the approved Home design, with its final colour scheme, to every sc
 - Run axe (WCAG 2.2 AA) in both themes, the 320px overflow and 44px tap-target checks, and the specs for that phase. `--project=mobile` and `--project=desktop` select one project.
 - Before each push, run the full suite (`pnpm --filter @fmv/web test`) through remote-build, then get an independent Opus review.
 - Note: the Playwright desktop project is 1440x1000 (`playwright.config.ts:16-26`), so the 1440x900 screenshots need their own viewport.
+
+## Decisions recorded (user, 29 Dec 2026)
+
+1. Health tab: merge Trends and Medications into one Health page with a segmented switch; `#trends` and `#medications` stay as aliases.
+2. Fonts and docs: switch to Instrument Serif + Instrument Sans and amend the SRS UI line, AGENTS.md and design-system.md to the approved design.
+3. Default person: open the signed-in user's own profile; switching stays in the header.
+4. Bell: omitted until a notifications feature exists; the header shows the person switcher and search.
+5. Defaults applied without a question: document-type colour derives from category; Account and theme move to the person sheet (phone) and rail footer (desktop); no service worker; keep the 767px breakpoint.

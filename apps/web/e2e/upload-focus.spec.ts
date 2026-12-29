@@ -548,7 +548,7 @@ test('upload dialog fits both themes and narrow screens', async ({
       page.getByRole('button', { name: 'Clear file queue' }),
     ).toHaveCSS(
       'background-color',
-      theme === 'dark' ? 'rgb(19, 29, 43)' : 'rgb(255, 255, 255)',
+      theme === 'dark' ? 'rgb(23, 26, 31)' : 'rgb(255, 255, 255)',
     );
     const colors = await page
       .getByRole('dialog')

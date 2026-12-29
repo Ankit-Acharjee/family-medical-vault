@@ -18,9 +18,9 @@
     transparent
   );
   --overview-ambient-base: var(--fmv-bg-subtle);
-  --overview-cta: var(--fmv-primary);
-  --overview-cta-end: var(--fmv-primary-hover);
-  --overview-cta-text: var(--fmv-on-primary);
+  --overview-cta: var(--fmv-primary-solid);
+  --overview-cta-end: var(--fmv-primary-solid-hover);
+  --overview-cta-text: var(--fmv-on-primary-solid);
 }
 [data-theme='dark'] .overview-screen {
   --overview-hero: var(--fmv-bg-subtle);
@@ -36,10 +36,6 @@
     transparent
   );
   --overview-ambient-base: var(--fmv-bg);
-  /* White-on-blue contrast variant, scoped to the reference's elevated CTA. */
-  --overview-cta: oklch(from var(--fmv-primary) calc(l * 0.84) c h);
-  --overview-cta-end: oklch(from var(--fmv-primary) calc(l * 0.76) c h);
-  --overview-cta-text: var(--fmv-text);
 }
 .overview-screen .workspace {
   min-height: 100vh;

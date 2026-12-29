@@ -45,9 +45,9 @@
 }
 .auth-panel__header h1 {
   margin: 0;
-  font-size: 28px;
-  line-height: 36px;
-  font-weight: 650;
+  font-size: 36px;
+  line-height: 40px;
+  font-weight: 400;
   overflow-wrap: anywhere;
 }
 .auth-panel__header h1:focus {
