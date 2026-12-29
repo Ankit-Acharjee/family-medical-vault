@@ -148,5 +148,6 @@ Scope: apply the approved Home design, with its final colour scheme, to every sc
 
 - Phase 1 (tokens, fonts, theme): done, `b9c7fdb`.
 - Phase 2 (shell: rail, tab bar, Health segments, bottom sheets): done in the commit after `b9c7fdb`.
-- Next runnable: Phase 3 (Home on phone and desktop; default to the user's own profile on first load).
+- Phase 3 (Home: greeting, Today panel, upload timeline, latest confirmed result, access, paper shelf): done in the commit after `d8e1a1b`. Home shows real data only. The user chose an honest Home over building missing backends: there is no review-needed state, no stored reminders, and only the 'Unclassified' category.
+- Next runnable: Phase 3b, opening the user's own profile by default (update the tests that expect no initial selection), then Phase 4 (Documents).
 - Known failures not caused by the redesign: related-documents 254/272/290/307 (also fail on the baseline); image-ocr 575 and pdf-extraction 509 are flaky under load or cold dev-server pre-bundle.

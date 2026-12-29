@@ -25,8 +25,7 @@ import {
   DialogDescription,
 } from './components/ui/dialog';
 import { useTheme } from './hooks/use-theme';
-import { MedicalDocumentArt } from './components/overview/MedicalDocumentArt';
-import { RecentDocuments } from './components/overview/RecentDocuments';
+import { Home } from './components/overview/Home';
 import type { DocumentOpenRequest } from './features/documents/document-results';
 import { PatientPicker, usePatientContext } from './features/patients';
 import { DocumentUploadForm, DocumentsPanel } from './features/documents';
@@ -415,7 +414,11 @@ export default function App() {
         )}
         <main id="main-content" tabIndex={-1}>
           <div className="page-heading">
-            <h1 id="page-title" tabIndex={-1}>
+            <h1
+              id="page-title"
+              tabIndex={-1}
+              className={destination === 'overview' ? 'sr-only' : undefined}
+            >
               {pageLabel}
             </h1>
             {destination === 'health' && (
@@ -443,81 +446,11 @@ export default function App() {
               </div>
             )}
           {destination === 'overview' ? (
-            <>
-              <section
-                className="welcome-panel"
-                aria-labelledby="welcome-title"
-              >
-                <div className="welcome-copy">
-                  <span className="section-kicker">Patient records</span>
-                  <h2 id="welcome-title">
-                    {selectedPatient
-                      ? `Records for ${selectedPatient.displayName}`
-                      : 'Choose a patient to get started.'}
-                  </h2>
-                  {selectedPatient ? (
-                    <p>View the documents available for this patient.</p>
-                  ) : (
-                    <p>
-                      Select a patient to bring their medical documents, health
-                      trends and medication information into view.
-                    </p>
-                  )}
-                  {selectedPatient ? (
-                    <Button className="overview-cta" asChild>
-                      <a href="#documents">
-                        View documents{' '}
-                        <ArrowRight size={18} aria-hidden="true" />
-                      </a>
-                    </Button>
-                  ) : (
-                    <Button
-                      className="overview-cta"
-                      onClick={() => openDialog('patient')}
-                    >
-                      Select patient
-                      <ArrowRight size={18} aria-hidden="true" />
-                    </Button>
-                  )}
-                </div>
-                <div className="overview-art" aria-hidden="true">
-                  <MedicalDocumentArt />
-                </div>
-              </section>
-              {selectedPatient || patientsLoading ? (
-                <RecentDocuments
-                  refreshRevision={listRevision}
-                  onOpen={openRecentDocument}
-                />
-              ) : (
-                <section
-                  className="records-section"
-                  aria-labelledby="records-title"
-                >
-                  <div className="section-heading">
-                    <div>
-                      <h2 id="records-title">Medical documents</h2>
-                      <p>The foundation of a connected health history.</p>
-                    </div>
-                    <a href="#documents" className="text-link">
-                      View documents
-                      <ArrowRight size={16} aria-hidden="true" />
-                    </a>
-                  </div>
-                  <div className="overview-record-icon" aria-hidden="true">
-                    <FileText size={28} />
-                  </div>
-                </section>
-              )}
-              <div className="context-note">
-                <LockKeyhole size={18} aria-hidden="true" />
-                <p>
-                  {selectedPatient
-                    ? 'Documents are shown for the selected patient.'
-                    : 'A separate view for every patient. Select a patient before viewing or adding medical records.'}
-                </p>
-              </div>
-            </>
+            <Home
+              refreshRevision={listRevision}
+              onOpen={openRecentDocument}
+              onSelectPatient={() => openDialog('patient')}
+            />
           ) : destination === 'family-access' ? (
             <FamilyAccessPanel />
           ) : destination === 'documents' &&

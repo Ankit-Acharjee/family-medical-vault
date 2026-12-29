@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { isHomeSummaryRead } from './support/home-reads';
 import AxeBuilder from '@axe-core/playwright';
 import {
   isSaveMedicationSchedule,
@@ -187,7 +188,7 @@ async function setup(page: Page, owner = true) {
       }
       return json({ saved: true, revision: next });
     }
-    unexpected.push(path);
+    if (!isHomeSummaryRead(path)) unexpected.push(path);
     return json({}, 404);
   });
   await page.goto('/#medications');

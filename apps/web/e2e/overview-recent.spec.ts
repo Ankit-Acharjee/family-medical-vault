@@ -224,12 +224,15 @@ async function setup(page: Page) {
   };
 }
 
-test('no selected patient keeps the static medical-documents card and makes no document request', async ({
+test('no selected patient shows the choose-a-patient card and makes no document request', async ({
   page,
 }) => {
   const api = await setup(page);
   await expect(
-    page.getByRole('heading', { name: 'Medical documents', exact: true }),
+    page.getByRole('heading', {
+      name: 'Choose a patient to get started.',
+      exact: true,
+    }),
   ).toBeVisible();
   await expect(section(page)).toHaveCount(0);
   expect(api.listReads).toEqual([]);
@@ -257,7 +260,11 @@ test('recent metadata lists the newest five eligible uploads with stable ID ties
       document.createdAt,
     );
     const date = await page.evaluate(
-      (value) => new Date(value).toLocaleDateString(),
+      (value) =>
+        new Date(value).toLocaleDateString(undefined, {
+          day: 'numeric',
+          month: 'short',
+        }),
       document.createdAt,
     );
     await expect(row.locator('time')).toHaveText(date);

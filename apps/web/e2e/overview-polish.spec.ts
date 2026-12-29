@@ -120,24 +120,23 @@ for (const theme of ['light', 'dark'] as const) {
         level: 2,
         name: 'Choose a patient to get started.',
       });
-      const paragraph = page.locator('.welcome-copy p');
+      const paragraph = page.locator('.home-empty p');
       const cta = page.getByRole('button', {
         name: 'Select patient',
         exact: true,
       });
-      const art = page.locator('.overview-art');
-      const artBox = await art.boundingBox();
-      expect(artBox).not.toBeNull();
-      for (const textBlock of [headline, paragraph, cta]) {
-        const textBox = await textBlock.boundingBox();
-        expect(textBox).not.toBeNull();
-        const intersects =
-          artBox!.x < textBox!.x + textBox!.width &&
-          artBox!.x + artBox!.width > textBox!.x &&
-          artBox!.y < textBox!.y + textBox!.height &&
-          artBox!.y + artBox!.height > textBox!.y;
-        expect(intersects, `hero art overlaps copy at ${width}px`).toBe(false);
+      for (const block of [headline, paragraph, cta]) {
+        await expect(block).toBeVisible();
+        const box = (await block.boundingBox())!;
+        expect(box.x, `copy clipped at ${width}px`).toBeGreaterThanOrEqual(0);
+        expect(
+          box.x + box.width,
+          `copy overflows at ${width}px`,
+        ).toBeLessThanOrEqual(width);
       }
+      const ctaBox = (await cta.boundingBox())!;
+      expect(ctaBox.height).toBeGreaterThanOrEqual(44);
+      await expectCenterHittable(cta);
       await expect(
         page.getByRole('searchbox', { name: 'Search documents' }),
       ).toBeDisabled();
@@ -147,9 +146,7 @@ for (const theme of ['light', 'dark'] as const) {
           window.scrollTo(0, document.documentElement.scrollHeight),
         );
         const footer = await page.locator('.page-footer').boundingBox();
-        const viewDocuments = await page
-          .getByRole('link', { name: 'View documents' })
-          .boundingBox();
+        const viewDocuments = await cta.boundingBox();
         const mobileNav = await page
           .getByRole('navigation', { name: 'Mobile navigation' })
           .boundingBox();
@@ -178,7 +175,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.getByRole('dialog')).not.toBeVisible();
     await expect(patientTrigger).toBeFocused();
 
-    await page.getByRole('link', { name: 'View documents' }).click();
+    await navLink(page, 'Documents').click();
     await expect(page).toHaveURL(/#documents$/);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(
       'Documents',

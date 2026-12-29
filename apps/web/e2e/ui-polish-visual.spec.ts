@@ -1,3 +1,4 @@
+import { isHomeSummaryRead } from './support/home-reads';
 import AxeBuilder from '@axe-core/playwright';
 import { createHash } from 'node:crypto';
 import {
@@ -119,7 +120,8 @@ async function interceptApi(page: Page) {
   const unexpected: string[] = [];
   // Registered first so specific routes below take precedence.
   await page.route('**/api/**', (route) => {
-    unexpected.push(new URL(route.request().url()).pathname);
+    const path = new URL(route.request().url()).pathname;
+    if (!isHomeSummaryRead(path)) unexpected.push(path);
     return route.fulfill({ status: 404, json: {} });
   });
   await page.route('**/api/auth/bootstrap', (route) =>

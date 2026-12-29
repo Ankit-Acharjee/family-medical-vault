@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, FileText } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import type { DocumentSummary, PatientSummary } from '@fmv/contracts';
 import { Button } from '../ui/button';
 import { usePatientContext } from '../../features/patients';
@@ -15,13 +15,24 @@ type Result = {
 };
 class AccessDenied extends Error {}
 
-export function RecentDocuments({
-  refreshRevision,
-  onOpen,
-}: {
-  refreshRevision: number;
-  onOpen: (selection: DocumentOpenRequest) => void;
-}) {
+export const shortDate = (value: string) => {
+  const date = new Date(value);
+  return date.toLocaleDateString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    ...(date.getFullYear() === new Date().getFullYear()
+      ? {}
+      : { year: 'numeric' }),
+  });
+};
+
+export type VisibleDocuments = {
+  current: Result | null;
+  retry: () => void;
+};
+
+// One list read feeds every Home section that summarises documents.
+export function useVisibleDocuments(refreshRevision: number): VisibleDocuments {
   const { selectedPatient, loading } = usePatientContext();
   const [retry, setRetry] = useState(0);
   const [result, setResult] = useState<Result | null>(null);
@@ -47,8 +58,7 @@ export function RecentDocuments({
             (a, b) =>
               Date.parse(b.createdAt) - Date.parse(a.createdAt) ||
               a.id.localeCompare(b.id),
-          )
-          .slice(0, 5);
+          );
         if (!disposed && !controller.signal.aborted)
           setResult({
             patient,
@@ -82,16 +92,28 @@ export function RecentDocuments({
     result.retry === retry
       ? result
       : null;
+  return { current, retry: () => setRetry((value) => value + 1) };
+}
+
+export function RecentDocuments({
+  documents,
+  onOpen,
+}: {
+  documents: VisibleDocuments;
+  onOpen: (selection: DocumentOpenRequest) => void;
+}) {
+  const { selectedPatient, loading } = usePatientContext();
+  const { current, retry } = documents;
+  const rows = current?.rows.slice(0, 5) ?? [];
   return (
     <section
-      className="records-section recent-documents"
+      className="home-card recent-documents"
       aria-labelledby="records-title"
       aria-busy={!current}
     >
       <div className="section-heading">
         <div>
           <h2 id="records-title">Recent documents</h2>
-          <p>Latest uploads for this patient.</p>
         </div>
         <a href="#documents" className="text-link">
           View all
@@ -109,56 +131,50 @@ export function RecentDocuments({
               ? 'Recent documents are unavailable for your current access.'
               : 'Recent documents could not be loaded.'}
           </p>
-          <Button
-            variant="outline"
-            onClick={() => setRetry((value) => value + 1)}
-          >
+          <Button variant="outline" onClick={retry}>
             Try again
           </Button>
         </div>
-      ) : current.rows.length === 0 ? (
+      ) : rows.length === 0 ? (
         <p role="status" className="mt-4 text-sm text-muted-foreground">
           No recent documents are available for this patient.
         </p>
       ) : (
-        <ul
-          className="mt-4 divide-y divide-border"
-          aria-label="Recent documents"
-        >
-          {current.rows.map((row) => (
-            <li
-              key={row.id}
-              className="flex min-w-0 items-start gap-3 py-3 first:pt-0 last:pb-0"
-            >
-              <FileText
-                size={20}
-                aria-hidden="true"
-                className="mt-3 shrink-0 text-muted-foreground"
-              />
-              <div className="min-w-0 flex-1">
-                <Button
-                  variant="ghost"
-                  className="h-auto w-full justify-start px-0 py-2 text-left font-semibold whitespace-normal underline-offset-4 [overflow-wrap:anywhere] hover:bg-transparent hover:text-[var(--fmv-primary-strong)] hover:underline"
-                  aria-label={`${row.canView ? 'Open' : 'View in Documents'} ${row.title}`}
-                  onClick={() => {
-                    if (!loading && selectedPatient === current.patient)
-                      onOpen({
-                        patientId: selectedPatient.id,
-                        documentId: row.id,
-                        intent: row.canView ? 'preview' : 'locate',
-                      });
-                  }}
-                >
-                  {row.title}
-                </Button>
-                <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
+        <ul className="paper-shelf" aria-label="Recent documents">
+          {rows.map((row, index) => (
+            <li key={row.id}>
+              <button
+                type="button"
+                className="paper-item"
+                aria-label={`${row.canView ? 'Open' : 'View in Documents'} ${row.title}`}
+                aria-describedby={`recent-meta-${row.id}`}
+                onClick={() => {
+                  if (!loading && selectedPatient === current.patient)
+                    onOpen({
+                      patientId: selectedPatient.id,
+                      documentId: row.id,
+                      intent: row.canView ? 'preview' : 'locate',
+                    });
+                }}
+              >
+                <span className="paper-tray" aria-hidden="true">
+                  <span className="paper-sheet" data-tilt={index % 4}>
+                    <i />
+                    <i />
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                </span>
+                <span className="paper-title">{row.title}</span>
+                <span className="paper-meta" id={`recent-meta-${row.id}`}>
                   {row.categoryName ?? 'Unclassified'} · Uploaded{' '}
                   <time dateTime={row.createdAt}>
-                    {new Date(row.createdAt).toLocaleDateString()}
+                    {shortDate(row.createdAt)}
                   </time>
                   {!row.canView ? ' · Export only' : ''}
-                </p>
-              </div>
+                </span>
+              </button>
             </li>
           ))}
         </ul>

@@ -83,7 +83,7 @@ function actions(value: unknown): value is PermissionAction[] {
     )
   );
 }
-function validList(value: unknown): value is FamilyAccessResult {
+export function validList(value: unknown): value is FamilyAccessResult {
   const common = (v: unknown): v is Record<string, unknown> =>
     record(v) &&
     typeof v.id === 'string' &&
