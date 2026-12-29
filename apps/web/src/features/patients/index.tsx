@@ -18,6 +18,8 @@ type State = {
   selectedId: string | null;
   loading: boolean;
   error: PatientError | null;
+  // The signed-in person's own profile opens once per session, never again.
+  defaulted: boolean;
 };
 type PatientContextValue = {
   patients: PatientSummary[];
@@ -35,6 +37,7 @@ const empty = (session: string): State => ({
   selectedId: null,
   loading: true,
   error: null,
+  defaulted: false,
 });
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -121,17 +124,26 @@ export function PatientProvider({
           currentSession.current !== sessionKey
         )
           return;
-        setState((previous) => ({
-          session: sessionKey,
-          patients: result.patients,
-          selectedId:
-            previous.session === sessionKey &&
+        setState((previous) => {
+          const sameSession = previous.session === sessionKey;
+          const kept =
+            sameSession &&
             result.patients.some(({ id }) => id === previous.selectedId)
               ? previous.selectedId
-              : null,
-          loading: false,
-          error: null,
-        }));
+              : null;
+          const defaulted = sameSession && previous.defaulted;
+          const own = result.patients.find(
+            ({ relationship }) => relationship === 'self',
+          );
+          return {
+            session: sessionKey,
+            patients: result.patients,
+            selectedId: kept ?? (!defaulted && own ? own.id : null),
+            loading: false,
+            error: null,
+            defaulted: true,
+          };
+        });
       } catch (error) {
         if (
           request.signal.aborted ||
@@ -139,7 +151,7 @@ export function PatientProvider({
           currentSession.current !== sessionKey
         )
           return;
-        setState({
+        setState((previous) => ({
           session: sessionKey,
           patients: [],
           selectedId: null,
@@ -148,7 +160,8 @@ export function PatientProvider({
             error instanceof Error && error.message === 'denied'
               ? 'denied'
               : 'unavailable',
-        });
+          defaulted: previous.session === sessionKey && previous.defaulted,
+        }));
       }
     })();
   }, [sessionKey]);

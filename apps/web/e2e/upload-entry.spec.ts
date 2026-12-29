@@ -5,7 +5,7 @@ import type { CreateManagedProfile } from '@fmv/contracts';
 const allowed = {
   id: '11111111-1111-4111-8111-111111111111',
   displayName: 'SYNTHETIC Upload Patient',
-  relationship: 'self',
+  relationship: 'caregiver',
   capabilities: [{ action: 'upload', scope: { kind: 'patient' } }],
 };
 const denied = {
@@ -144,7 +144,7 @@ async function selectInsideUpload(
   method: 'keyboard' | 'pointer' = 'pointer',
 ) {
   const choice = dialog(page).getByRole('button', {
-    name: `${patient.displayName} (Your profile)`,
+    name: `${patient.displayName} (Caregiver access)`,
     exact: true,
   });
   if (method === 'keyboard') {
@@ -187,13 +187,13 @@ test('global Upload never associates a patient automatically and explicit choice
   ).toBeVisible();
   await expect(
     dialog(page).getByRole('button', {
-      name: `${allowed.displayName} (Your profile)`,
+      name: `${allowed.displayName} (Caregiver access)`,
       exact: true,
     }),
   ).toBeVisible();
   await expect(
     dialog(page).getByRole('button', {
-      name: `${denied.displayName} (Your profile)`,
+      name: `${denied.displayName} (Caregiver access)`,
       exact: true,
     }),
   ).toBeVisible();
@@ -319,7 +319,7 @@ test('patient loading failure retries inside the upload entry and still requires
     .click();
   await expect(
     dialog(page).getByRole('button', {
-      name: `${allowed.displayName} (Your profile)`,
+      name: `${allowed.displayName} (Caregiver access)`,
       exact: true,
     }),
   ).toBeVisible();
@@ -338,7 +338,7 @@ test('Escape during patient choice and closing the continued form restore the gl
   await globalUpload(page).click();
   await expect(
     dialog(page).getByRole('button', {
-      name: `${allowed.displayName} (Your profile)`,
+      name: `${allowed.displayName} (Caregiver access)`,
       exact: true,
     }),
   ).toBeVisible();

@@ -153,6 +153,9 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(
       page.getByRole('heading', { name: 'Create your personal profile' }),
     ).toBeVisible();
+    await page.route('**/api/patients', (route) =>
+      route.fulfill({ json: { patients: [] } }),
+    );
     await page.getByRole('link', { name: 'Back to vault' }).click();
     await expect(
       page.getByRole('heading', { level: 1, name: 'Overview' }),

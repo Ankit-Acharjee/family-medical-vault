@@ -6,7 +6,7 @@ const patient = {
   relationship: 'self',
   capabilities: [{ action: 'manage', scope: { kind: 'patient' } }],
 };
-async function setup(page: Page) {
+async function setup(page: Page, profile = patient) {
   await page.route('**/api/auth/bootstrap', (route) =>
     route.fulfill({ json: { enabled: true, csrf: 'c'.repeat(43) } }),
   );
@@ -14,7 +14,7 @@ async function setup(page: Page) {
     route.fulfill({ status: 401 }),
   );
   await page.route('**/api/patients', (route) =>
-    route.fulfill({ json: { patients: [patient] } }),
+    route.fulfill({ json: { patients: [profile] } }),
   );
 }
 async function mount(page: Page, hash = '') {
@@ -30,7 +30,8 @@ async function mount(page: Page, hash = '') {
 test('opening an invitation clears the URL and never claims automatically', async ({
   page,
 }) => {
-  await setup(page);
+  // Keep the incoming link on the initial mount of the patient-keyed form.
+  await setup(page, { ...patient, relationship: 'caregiver' });
   let claims = 0;
   await page.route('**/api/access/claim', (route) => {
     claims++;
@@ -111,6 +112,9 @@ test('proposal requires rights and produces an explicit scoped link', async ({
   page,
 }) => {
   await setup(page);
+  await page.route('**/api/patients/patient/access', (route) =>
+    route.fulfill({ json: { grants: [], invitations: [] } }),
+  );
   let calls = 0;
   await page.route('**/api/access/requests', (route) => {
     calls++;
@@ -124,6 +128,9 @@ test('proposal requires rights and produces an explicit scoped link', async ({
     });
   });
   await mount(page);
+  await expect(
+    page.getByText('Patient: Fixture', { exact: true }),
+  ).toBeVisible();
   await page.getByRole('button', { name: 'Create caregiver request' }).click();
   await expect(page.getByRole('alert')).toContainText(
     'Choose at least one right',

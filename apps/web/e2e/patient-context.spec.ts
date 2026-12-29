@@ -29,7 +29,7 @@ async function mount(page: Page) {
 test('explicit selection, refresh revocation and no patient browser storage', async ({
   page,
 }) => {
-  let patients = [alice, bob];
+  let patients = [{ ...alice, relationship: 'caregiver' }, bob];
   await page.route('**/api/patients', (route) =>
     route.fulfill({ json: { patients } }),
   );
@@ -160,3 +160,46 @@ for (const theme of ['light', 'dark'])
       .analyze();
     expect(result.violations).toEqual([]);
   });
+
+test('the own profile opens once per session and never overrides a later choice', async ({
+  page,
+}) => {
+  let patients = [alice, bob];
+  await page.route('**/api/patients', (route) =>
+    route.fulfill({ json: { patients } }),
+  );
+  await mount(page);
+  await expect(page.getByText('Selected: Fixture Alice')).toBeVisible();
+  await page.getByRole('button', { name: /Fixture Bob/ }).click();
+  await expect(page.getByText('Selected: Fixture Bob')).toBeVisible();
+  await page.getByRole('button', { name: 'Refresh profiles' }).click();
+  await expect(page.getByText('Selected: Fixture Bob')).toBeVisible();
+  patients = [alice];
+  await page.getByRole('button', { name: 'Refresh profiles' }).click();
+  await expect(page.getByRole('button', { name: /Fixture Bob/ })).toHaveCount(
+    0,
+  );
+  await expect(
+    page.getByRole('button', { name: /Fixture Alice/ }),
+  ).toBeVisible();
+  await expect(page.getByText('Selected: none')).toBeVisible();
+  await page.getByRole('button', { name: 'Refresh profiles' }).click();
+  await expect(
+    page.getByRole('button', { name: /Fixture Alice/ }),
+  ).toBeVisible();
+  await expect(page.getByText('Selected: none')).toBeVisible();
+  patients = [alice, bob];
+  await page.getByRole('button', { name: 'Change session' }).click();
+  await expect(page.getByText('Selected: Fixture Alice')).toBeVisible();
+});
+
+test('a caregiver-only account opens with no one selected', async ({
+  page,
+}) => {
+  await page.route('**/api/patients', (route) =>
+    route.fulfill({ json: { patients: [bob] } }),
+  );
+  await mount(page);
+  await expect(page.getByRole('button', { name: /Fixture Bob/ })).toBeVisible();
+  await expect(page.getByText('Selected: none')).toBeVisible();
+});

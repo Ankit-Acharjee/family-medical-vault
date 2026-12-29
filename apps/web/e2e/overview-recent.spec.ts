@@ -94,7 +94,7 @@ async function select(page: Page, selected = patient) {
     .click();
 }
 
-async function setup(page: Page) {
+async function setup(page: Page, initialPatients = [patient, other]) {
   const errors: string[] = [],
     listReads: string[] = [],
     previews: string[] = [],
@@ -126,7 +126,7 @@ async function setup(page: Page) {
       });
     if (path === '/api/patients') {
       if (patientsGate) await patientsGate;
-      return json({ patients: [patient, other] });
+      return json({ patients: initialPatients });
     }
     const list = /^\/api\/patients\/([^/]+)\/documents$/.exec(path);
     if (list) {
@@ -227,7 +227,11 @@ async function setup(page: Page) {
 test('no selected patient shows the choose-a-patient card and makes no document request', async ({
   page,
 }) => {
-  const api = await setup(page);
+  const caregivers = [patient, other].map((profile) => ({
+    ...profile,
+    relationship: 'caregiver' as const,
+  }));
+  const api = await setup(page, caregivers);
   await expect(
     page.getByRole('heading', {
       name: 'Choose a patient to get started.',

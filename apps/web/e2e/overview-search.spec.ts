@@ -70,11 +70,13 @@ const filename = (page: Page) =>
   page.getByText('SYNTHETIC needle filename.pdf', { exact: true });
 
 async function select(page: Page, selected: PatientSummary) {
+  const label =
+    selected.relationship === 'self' ? 'Your profile' : 'Caregiver access';
   await page.getByRole('button', { name: /^Select patient:/ }).click();
   await page
     .getByRole('dialog')
     .getByRole('button', {
-      name: `${selected.displayName} (Your profile)`,
+      name: `${selected.displayName} (${label})`,
       exact: true,
     })
     .click();
@@ -109,11 +111,11 @@ async function submitWithRevalidation(page: Page) {
   });
 }
 
-async function setup(page: Page) {
+async function setup(page: Page, initialPatients = [patient, other]) {
   const errors: string[] = [],
     urls: string[] = [];
   const requests: { patientId: string; body: DocumentSearchInput }[] = [];
-  let patients = [patient, other],
+  let patients = initialPatients,
     searchStatus = 200;
   let patientsGate: Promise<void> | undefined,
     documentsGate: Promise<void> | undefined;
@@ -213,10 +215,14 @@ async function setup(page: Page) {
 test('Overview search stays disabled without a patient and during patient revalidation', async ({
   page,
 }) => {
-  const api = await setup(page);
+  const caregiver: PatientSummary = { ...patient, relationship: 'caregiver' };
+  const api = await setup(page, [
+    caregiver,
+    { ...other, relationship: 'caregiver' },
+  ]);
   await expect(search(page)).toBeDisabled();
   await expect(submit(page)).toBeDisabled();
-  await select(page, patient);
+  await select(page, caregiver);
   await expect(search(page)).toBeEnabled();
   await search(page).fill('needle');
   api.holdPatients();

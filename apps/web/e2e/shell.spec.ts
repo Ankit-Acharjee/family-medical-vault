@@ -269,10 +269,10 @@ test('desktop rail switches the active person with an explicit choice', async ({
   const people = page.getByRole('list', { name: 'Viewing records of' });
   const alice = people.getByRole('button', { name: /Fixture Alice/ });
   const bob = people.getByRole('button', { name: /Fixture Bob/ });
-  await expect(alice).toHaveAttribute('aria-pressed', 'false');
+  await expect(alice).toHaveAttribute('aria-pressed', 'true');
   await expect(bob).toHaveAttribute('aria-pressed', 'false');
   await expect(
-    page.getByRole('button', { name: 'Select patient: No patient selected' }),
+    page.getByRole('button', { name: 'Select patient: Fixture Alice' }),
   ).toBeVisible();
   await bob.click();
   await expect(bob).toHaveAttribute('aria-pressed', 'true');
