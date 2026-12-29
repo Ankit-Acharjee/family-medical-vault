@@ -71,6 +71,11 @@ plus cleanup of the exact old Edit fixture**.
    **not** reproduce or explain the failure. Make **no speculative pool, timeout, RLS or provider-liveness changes**.
    Any hosted probe follows the existing read-only, signed-out patterns. Evidence:
    [24 Dec report](../../.tasks/dec24-core-acceptance-report.md), [core report](../../.tasks/live-core-journey-report.md).
+   **29 Dec source-only diagnosis** ([report](../../.tasks/dec29-p2028-availability-diagnosis.md)): likely cause is
+   cold pooler connects inside the 5s acquisition budget, made worse by 17 per-service pools (42 max) on one session
+   pooler and by document transactions that hold connections across nested access transactions and R2 IO. Unproven
+   until the report's read-only checks (pooler settings, `pg_stat_activity` counts, cold-vs-warm acquisition split)
+   are run. Fix options are listed there and need a user decision; none was applied.
 2. **Clean up the exact old Edit fixture.** Revalidate read-only, then make a bounded mutation within the original
    authorized scope (§3).
 3. **Live positive Edit/Export acceptance.** Only after 1–2, and only with **fresh approval** for any new fixture/grant
