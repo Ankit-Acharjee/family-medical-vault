@@ -1,5 +1,9 @@
 # Family Medical Vault
 
+> **Current status (29 December 2026):** the project is well beyond P0, but it is not release-ready. Live caregiver Edit/Export acceptance is incomplete, and whole-app E2E and independent restore protection are unverified.
+> **Historical sections below are outdated.** They claim P0-only status, "no patient/authentication/database/storage endpoints", contracts without domain schemas, graphite/monochrome theming (now Arctic Blue / Obsidian & Electric Blue per `AGENTS.md`), and a Docker-first local start (Docker-free `pnpm dev` is preferred). Source code and dated evidence override them.
+> Start here: [Project context](docs/development/project-context.md) · [Claude Code handover](docs/development/claude-handover.md)
+
 A private medical records vault for individuals and authorized family caregivers.
 
 Repository initialized from the approved November 4, 2026 specification pack. The workspace, NestJS API foundation, and responsive React frontend shell are implemented. No credentials or production deployment configuration are included.

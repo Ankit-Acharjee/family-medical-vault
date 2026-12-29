@@ -1,5 +1,7 @@
 # Documentation router
 
+> **Current status / handover (29 December 2026):** [Project context](development/project-context.md) · [Claude Code handover](development/claude-handover.md). Some canonical files contain outdated style or stack details: monochrome/graphite UX and TanStack Query in `architecture/decisions.md`. The handover lists these conflicts; they have not been rewritten. `product/Family_Medical_Vault_Implementation_Roadmap_v1.0.md` is a planned reference, not proof of implementation.
+
 | Need | Read |
 |---|---|
 | What to build and avoid | `product/scope.md`, `product/requirements-index.md` |
