@@ -100,7 +100,11 @@ async function select(page: Page, selected = patient) {
     .click();
 }
 
-async function setup(page: Page, initialPatients = [patient, other]) {
+async function setup(
+  page: Page,
+  initialPatients = [patient, other],
+  initialPayload?: unknown,
+) {
   const errors: string[] = [],
     listReads: string[] = [],
     previews: string[] = [],
@@ -112,6 +116,7 @@ async function setup(page: Page, initialPatients = [patient, other]) {
   ]);
   const statuses = new Map<string, number>();
   const payloads = new Map<string, unknown>();
+  if (initialPayload !== undefined) payloads.set(patient.id, initialPayload);
   let patientsGate: Promise<void> | undefined,
     listGate: Promise<void> | undefined;
   let releasePatients = () => {},
@@ -205,9 +210,6 @@ async function setup(page: Page, initialPatients = [patient, other]) {
     },
     status(next: number) {
       statuses.set(patient.id, next);
-    },
-    payload(next: unknown) {
-      payloads.set(patient.id, next);
     },
     holdList() {
       listGate = new Promise<void>((resolve) => {
@@ -559,12 +561,12 @@ for (const malformed of ['mixed-patient', 'duplicate-id'] as const)
   test(`invalid ${malformed} list is rejected without rendering any record metadata`, async ({
     page,
   }) => {
-    const api = await setup(page);
     const foreign = {
       ...otherRecord,
       title: 'SYNTHETIC foreign hidden title.pdf',
     };
-    api.payload({
+    // Malformed before load: the own profile opens by default on first load.
+    const api = await setup(page, [patient, other], {
       documents:
         malformed === 'mixed-patient'
           ? [newest, foreign]
