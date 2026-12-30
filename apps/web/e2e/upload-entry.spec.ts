@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { Buffer } from 'node:buffer';
 import { expect, test, type Page } from '@playwright/test';
 import type { CreateManagedProfile } from '@fmv/contracts';
@@ -545,3 +546,75 @@ test('opening Upload during selection revalidation preserves the later file queu
   expect(api.uploads).toEqual([]);
   expect(api.errors).toEqual([]);
 });
+
+for (const theme of ['light', 'dark'] as const)
+  test(`upload sources offer scan on touch devices only and pass axe in ${theme}`, async ({
+    page,
+  }, testInfo) => {
+    await page.addInitScript(
+      (value) => localStorage.setItem('fmv.theme', value),
+      theme,
+    );
+    const api = await setup(page);
+    await globalUpload(page).click();
+    await selectInsideUpload(page, allowed);
+    await expect(chooseFiles(page)).toBeEnabled();
+    const sources = dialog(page).getByRole('list', { name: 'Add from' });
+    const touch = testInfo.project.name === 'mobile';
+    await expect(
+      sources.getByRole('listitem').filter({ visible: true }),
+    ).toHaveCount(touch ? 3 : 2);
+    const scan = dialog(page).getByLabel(/Scan a paper document/);
+    if (touch) {
+      await expect(scan).toHaveAttribute('capture', 'environment');
+      await expect(scan).toHaveAttribute(
+        'accept',
+        'image/jpeg,image/png,image/webp',
+      );
+      expect(
+        await scan.evaluate((input: HTMLInputElement) => input.multiple),
+      ).toBe(false);
+    } else await expect(scan).toBeHidden();
+    const photo = dialog(page).getByLabel(/Choose a photo/);
+    await expect(photo).toHaveAttribute(
+      'accept',
+      'image/jpeg,image/png,image/webp',
+    );
+    await expect(photo).not.toHaveAttribute('capture', /.+/);
+    await expect(chooseFiles(page)).toHaveAttribute(
+      'accept',
+      'application/pdf,image/jpeg,image/png,image/webp',
+    );
+    await expect(dialog(page)).toContainText(
+      `Only ${allowed.displayName} and people invited to these records can see it.`,
+    );
+    await photo.setInputFiles({
+      name: 'SYNTHETIC photo.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from('synthetic image'),
+    });
+    await expect(dialog(page).getByText('SYNTHETIC photo.png:')).toBeVisible();
+    await photo.setInputFiles(
+      Array.from({ length: 20 }, (_, index) => ({
+        name: `SYNTHETIC photo ${index}.png`,
+        mimeType: 'image/png',
+        buffer: Buffer.from('synthetic image'),
+      })),
+    );
+    await expect(dialog(page)).toContainText(
+      'Choose up to 20 files at a time.',
+    );
+    await expect(dialog(page).getByText('SYNTHETIC photo 0.png:')).toHaveCount(
+      0,
+    );
+    expect(api.uploads).toEqual([]);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth > innerWidth,
+      ),
+    ).toBe(false);
+    const results = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+      .analyze();
+    expect(results.violations).toEqual([]);
+  });

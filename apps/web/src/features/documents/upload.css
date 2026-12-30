@@ -413,3 +413,102 @@
     padding-inline: 14px;
   }
 }
+
+/* Upload sources: scan (touch devices only), photo, files. */
+.upload-sources {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+}
+.upload-sources li + li {
+  border-top: 1px solid var(--border);
+}
+.upload-sources li[data-source='scan'] {
+  border: 0;
+  background: var(--fmv-panel);
+  color: var(--fmv-panel-text);
+}
+.document-upload__field .upload-source {
+  color: var(--fmv-text);
+  font-weight: 400;
+}
+.document-upload__field li[data-source='scan'] .upload-source {
+  color: var(--fmv-panel-text);
+}
+.upload-source {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 64px;
+  padding: 12px 16px;
+  cursor: pointer;
+}
+.upload-source:hover {
+  background: var(--fmv-surface-sunk);
+}
+li[data-source='scan'] .upload-source:hover {
+  background: rgb(255 255 255 / 5%);
+}
+.upload-source:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: -3px;
+}
+li[data-source='scan'] .upload-source:focus-within {
+  outline-color: var(--fmv-gold);
+}
+.upload-source:has(input:disabled) {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.upload-source__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  color: var(--text-muted);
+}
+li[data-source='scan'] .upload-source__icon {
+  color: var(--fmv-gold);
+}
+.upload-source__text {
+  display: grid;
+  flex: 1;
+  gap: 1px;
+  min-width: 0;
+}
+.document-upload__field .upload-source span.upload-source__text {
+  color: inherit;
+  font-weight: 400;
+}
+.upload-source__text strong {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.document-upload__field .upload-source__text span {
+  color: var(--fmv-text-tertiary);
+  font-size: 13px;
+  line-height: 18px;
+}
+.document-upload__field li[data-source='scan'] .upload-source__text span {
+  color: var(--fmv-panel-text-muted);
+}
+.upload-source__chevron {
+  flex: none;
+  opacity: 0.6;
+}
+.upload-sources__note {
+  color: var(--fmv-text-tertiary);
+  font-size: 13px;
+  line-height: 19px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .upload-sources li[data-source='scan'] {
+    display: none;
+  }
+}

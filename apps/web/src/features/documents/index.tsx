@@ -4,7 +4,15 @@ import { ProcessingConsentDialog } from './ProcessingConsentDialog';
 import { RelatedDocumentsDialog } from './RelatedDocumentsDialog';
 import type { ProcessingConsentSource } from './ProcessingConsentDialog';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FileText, UploadCloud, UserRound } from 'lucide-react';
+import {
+  Camera,
+  ChevronRight,
+  FileText,
+  FolderOpen,
+  Image as ImageIcon,
+  UploadCloud,
+  UserRound,
+} from 'lucide-react';
 import { documentActions } from './document-actions';
 import type { DocumentActionId } from './document-actions';
 import './upload.css';
@@ -1872,54 +1880,104 @@ export function DocumentUploadForm({
               </select>
             </div>
             <div className="document-upload__field">
-              <span className="document-upload__label">Files</span>
-              <label className="document-upload__picker" htmlFor="upload-files">
-                <UploadCloud size={22} aria-hidden="true" />
-                <strong>Choose files</strong>
-                <span>PDF, JPEG, PNG or WebP · up to 25 MiB each</span>
-                <input
-                  id="upload-files"
-                  type="file"
-                  className="document-upload__input"
-                  multiple
-                  accept="application/pdf,image/jpeg,image/png,image/webp"
-                  disabled={busy || !ready}
-                  onChange={(event) => {
-                    const files = Array.from(event.target.files ?? []);
-                    event.target.value = '';
-                    if (items.length + files.length > 20) {
-                      setError('Choose up to 20 files at a time.');
-                      return;
-                    }
-                    if (
-                      files.some(
-                        (file) =>
-                          !documentMimeTypes.includes(
-                            file.type as DocumentMimeType,
-                          ) ||
-                          !file.size ||
-                          file.size > maximumDocumentBytes ||
-                          !file.name.trim() ||
-                          file.name.trim().length > 200,
-                      )
-                    ) {
-                      setError(
-                        'Choose supported files with a name and a size between 1 byte and 25 MiB.',
-                      );
-                      return;
-                    }
-                    setError('');
-                    setItems((previous) => [
-                      ...previous,
-                      ...files.map((file): QueueItem => ({
-                        key: crypto.randomUUID(),
-                        file,
-                        state: 'waiting',
-                      })),
-                    ]);
-                  }}
-                />
-              </label>
+              <span className="document-upload__label" id="upload-sources">
+                Add from
+              </span>
+              <ul className="upload-sources" aria-labelledby="upload-sources">
+                {(
+                  [
+                    {
+                      id: 'scan',
+                      icon: Camera,
+                      title: 'Scan a paper document',
+                      note: 'Hold it flat, in good light',
+                      accept: 'image/jpeg,image/png,image/webp',
+                      capture: true,
+                    },
+                    {
+                      id: 'photo',
+                      icon: ImageIcon,
+                      title: 'Choose a photo',
+                      note: 'JPEG, PNG or WebP',
+                      accept: 'image/jpeg,image/png,image/webp',
+                      capture: false,
+                    },
+                    {
+                      id: 'files',
+                      icon: FolderOpen,
+                      title: 'Choose files',
+                      note: 'PDF, JPEG, PNG or WebP · up to 25 MiB each',
+                      accept: 'application/pdf,image/jpeg,image/png,image/webp',
+                      capture: false,
+                    },
+                  ] as const
+                ).map((source) => (
+                  <li key={source.id} data-source={source.id}>
+                    <label className="upload-source">
+                      <span className="upload-source__icon" aria-hidden="true">
+                        <source.icon size={20} />
+                      </span>
+                      <span className="upload-source__text">
+                        <strong>{source.title}</strong>
+                        <span>{source.note}</span>
+                      </span>
+                      <ChevronRight
+                        className="upload-source__chevron"
+                        size={18}
+                        aria-hidden="true"
+                      />
+                      <input
+                        id={source.id === 'files' ? 'upload-files' : undefined}
+                        type="file"
+                        className="document-upload__input"
+                        multiple={!source.capture}
+                        accept={source.accept}
+                        capture={source.capture ? 'environment' : undefined}
+                        disabled={busy || !ready}
+                        onChange={(event) => {
+                          const input = event.currentTarget;
+                          const files = Array.from(input.files ?? []);
+                          input.value = '';
+                          if (items.length + files.length > 20) {
+                            setError('Choose up to 20 files at a time.');
+                            return;
+                          }
+                          if (
+                            files.some(
+                              (file) =>
+                                !documentMimeTypes.includes(
+                                  file.type as DocumentMimeType,
+                                ) ||
+                                !file.size ||
+                                file.size > maximumDocumentBytes ||
+                                !file.name.trim() ||
+                                file.name.trim().length > 200,
+                            )
+                          ) {
+                            setError(
+                              'Choose supported files with a name and a size between 1 byte and 25 MiB.',
+                            );
+                            return;
+                          }
+                          setError('');
+                          setItems((previous) => [
+                            ...previous,
+                            ...files.map((file): QueueItem => ({
+                              key: crypto.randomUUID(),
+                              file,
+                              state: 'waiting',
+                            })),
+                          ]);
+                        }}
+                      />
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              <p className="upload-sources__note">
+                Only {formPatient.displayName} and people invited to these
+                records can see it. The original is kept exactly as it is.
+              </p>
             </div>
             {items.length > 0 && (
               <>
