@@ -101,3 +101,7 @@ Scope: approved checks 3–5, using only the restricted `fmv_app` session-pooler
   - Run 3 passed all 11 steps with no 503s. Upload returned allocate 201, content 200 and finalize 201. Preview returned 200 at 6076 ms and download 200 at 5613 ms. The fixture was left in Trash and the session was signed out.
   - Assessment: the pool fix showed no P2028/503 in run 3. Run 2's download timeout is unexplained, so one clean run is not proof of the fix.
   - Open: reads take 5.6–6 s for a one-page PDF. `DocumentsService.read` runs several sequential permission checks, a documents transaction with nested access checks, an R2 GET and an audit write. Each is a round trip to the remote pooler, and each tier may reconnect cold after pg's 10 s idle timeout. This is a hypothesis; it needs server-side timing before any change.
+- **30 Dec request-cost fix (`e015b49`) and live run 4 (approved):**
+  - Locally measured on the native DB: preview went from 61 to 35 queries and the list from 28 to 18. Provider refreshes went from 1 per request to 0 within 5 minutes.
+  - Live run 4 passed all 11 steps with no 503s. Preview returned 200 at 3129 ms and download 200 at 3160 ms, down from 6076 and 5613 ms in run 3.
+  - What remains: about 34 sequential round trips at roughly 90 ms each to the hosted pooler. The five permission re-checks per read are deliberate. Next step if needed: a VOLATILE SQL function that does the lock and snapshot in one round trip. That needs a migration, and applying it to the hosted DB needs approval.
