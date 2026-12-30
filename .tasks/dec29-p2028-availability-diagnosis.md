@@ -63,3 +63,18 @@ Scope: approved checks 3–5, using only the restricted `fmv_app` session-pooler
 - **Check 4 (local processes).** No server, Prisma Studio or live-e2e processes were running at check time. The earlier failures happened during live journeys, where a local API (and watch restarts) shared the same pooler URL.
 - **Assessment.** Raw connect latency is not the bottleneck when the system is quiet. The leading explanation is now mechanism 2 plus 3: per-process pools of up to 42 connections, plus a second process, against the session pooler's pool size. Session mode holds one server connection per open client, so a burst queues for pooler slots and exceeds the 5 s budget. Still unknown: the Supavisor pool size and max clients (check 1) and the pooler logs at the failure times (check 2). Both need the Supabase dashboard.
 - **Not run (needs separate approval).** A small concurrency probe: open N parallel `fmv_app` connections (e.g. 5/10/15/20) and record when acquisition starts to queue or fail. It loads the shared hosted pooler briefly, which is beyond read-only observation.
+
+### Dashboard values (user-supplied, 30 Dec 2026)
+- **Check 1.** Compute size is Nano. The shared pooler configuration has a pool size of **15 server connections per user+db**, which applies to `fmv_app`. Max client connections is 200 and is fixed.
+- **Check 2.** The visible Supavisor log lines (14:28–14:30 on 30 Dec) are this probe's own connect/terminate events plus a "No subscribers for pool" idle shutdown. The earlier failure windows are outside the dashboard's log retention, so check 2 cannot be answered for those incidents.
+- **Updated assessment (mechanism 2 confirmed as a capacity mismatch).**
+  - In session mode every open client connection holds one of the 15 server slots for as long as it stays open. pg keeps idle clients for about 10 s after use.
+  - A single API process can open up to 42 client connections across 17 pools, so the 16th concurrent connection waits for a slot.
+  - That wait counts against `connectionTimeoutMillis` 5000 and Prisma `maxWait` 5000. When it runs out, the error is P2028 "unable to start a transaction" at about 5 s, matching the reports.
+  - Reaching 15 is easy: page loads fan out across several services; document transactions nest access transactions, which uses 2 connections each; refocus revalidation adds more; and a second process (live-e2e API or watch restart) shares the same 15.
+  - Mechanism 1 (slow cold connects) is unlikely given 0.5–0.7 s measured connects.
+- **Fix options (need a user decision; no speculative changes):**
+  - (a) Use one shared PrismaPg pool per process with max ≤ about 8–10, so one process can never exceed the pooler. This is the root fix and addresses mechanism 3's nested acquisition too.
+  - (b) Set a short `idleTimeoutMillis` (e.g. 1–2 s) so idle clients release slots sooner. This is a mitigation only.
+  - (c) Move the app to the transaction-mode pooler (6543). This frees slots between transactions but needs Prisma/pg compatibility checks (prepared statements, session settings such as timezone).
+  - (d) Raise the pooler pool size. Nano `max_connections` is 60 and Supabase services need their own share, so the headroom is limited. A dashboard change is a hosted write and needs approval.
