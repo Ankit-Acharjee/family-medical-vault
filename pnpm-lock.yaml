@@ -65,6 +65,9 @@ importers:
       class-validator:
         specifier: 0.15.1
         version: 0.15.1
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
       reflect-metadata:
         specifier: 0.2.2
         version: 0.2.2
@@ -87,9 +90,6 @@ importers:
       '@types/yazl':
         specifier: 3.3.1
         version: 3.3.1
-      pg:
-        specifier: 8.23.1
-        version: 8.23.1
       prisma:
         specifier: 7.10.1
         version: 7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
