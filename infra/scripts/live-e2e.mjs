@@ -481,6 +481,7 @@ export async function main(args = process.argv.slice(2), flow = null) {
     authSessionClosed: false,
     completedSteps: completed,
     uploadResponses: [],
+    documentReadResponses: [],
     hostedWritesAttempted: false,
     fixtureMutationAttempted: false,
     cleanupRequired: false,
@@ -548,6 +549,33 @@ export async function main(args = process.argv.slice(2), flow = null) {
       viewport: { width: 390, height: 844 },
     });
     ownerPage = await owner.newPage();
+    // Owner original reads: operation, status and duration only (no URL/ID/body).
+    const readStarts = new WeakMap();
+    const readOperation = (request) => {
+      const url = new URL(request.url());
+      if (url.origin !== config.baseURL) return null;
+      const match = /\/documents\/[^/]+\/(preview|download)$/.exec(
+        url.pathname,
+      );
+      return match ? match[1] : null;
+    };
+    const recordRead = (request, status) => {
+      const operation = readOperation(request);
+      if (!operation || report.documentReadResponses.length >= 20) return;
+      const started = readStarts.get(request);
+      report.documentReadResponses.push({
+        operation,
+        status,
+        durationMs: started === undefined ? null : Date.now() - started,
+      });
+    };
+    ownerPage.on('request', (request) => {
+      if (readOperation(request)) readStarts.set(request, Date.now());
+    });
+    ownerPage.on('response', (response) =>
+      recordRead(response.request(), response.status()),
+    );
+    ownerPage.on('requestfailed', (request) => recordRead(request, 'failed'));
     ownerPage.on('response', (response) => {
       const url = new URL(response.url());
       if (url.origin !== config.baseURL || report.uploadResponses.length >= 20)
