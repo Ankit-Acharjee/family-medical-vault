@@ -1,7 +1,7 @@
 # Family Medical Vault
 
 > **Current status (29 December 2026):** the project is well beyond P0, but it is not release-ready. Live caregiver Edit/Export acceptance is incomplete, and whole-app E2E and independent restore protection are unverified.
-> **Historical sections below are outdated.** They claim P0-only status, "no patient/authentication/database/storage endpoints", contracts without domain schemas, graphite/monochrome theming (now Arctic Blue / Obsidian & Electric Blue per `AGENTS.md`), and a Docker-first local start (Docker-free `pnpm dev` is preferred). Source code and dated evidence override them.
+> **Historical sections below are outdated.** They claim P0-only status, "no patient/authentication/database/storage endpoints", contracts without domain schemas, graphite/monochrome theming (now Ink light / Ink dark per `AGENTS.md`), and a Docker-first local start (Docker-free `pnpm dev` is preferred). Source code and dated evidence override them.
 > Start here: [Project context](docs/development/project-context.md) · [Claude Code handover](docs/development/claude-handover.md)
 
 A private medical records vault for individuals and authorized family caregivers.
@@ -29,7 +29,7 @@ Use `develop` as the default development and integration branch. `main` is reser
 
 ## Frontend development
 
-Run `pnpm dev:web` and open `http://127.0.0.1:5173`. The shell provides Overview, Documents, Trends, Medications, and Family Access navigation, a collapsible desktop rail, labeled mobile navigation, and light/default plus graphite/dark themes. Inter is bundled locally; there are no remote font requests.
+Run `pnpm dev:web` and open `http://127.0.0.1:5173`. The desktop rail links to Overview, Documents, Health, and Family Access. The phone tab bar has Home, Documents, Upload, Health, and Family. Health contains Trends and Medications, with `#trends` and `#medications` retained as aliases. The app uses Ink (default light) and Ink dark. Instrument Serif headings and Instrument Sans UI text are bundled locally with no remote font requests. The app is installable as a PWA with no service worker or offline medical cache.
 
 Patient selection, search, and upload remain unavailable until identity and vault slices are implemented. Empty views contain no example medical records. Theme preference is the only value saved in browser storage; there is no service worker or offline medical cache.
 
@@ -105,7 +105,7 @@ The first scanner run downloads pinned Gitleaks/actionlint binaries from their o
 
 Start with [AGENTS.md](AGENTS.md) and the [documentation router](docs/README.md). The [requirements index](docs/product/requirements-index.md) routes requirement IDs to their canonical domain owners. The [SRS](docs/product/Family_Medical_Vault_SRS_v1.0.md) records the approved baseline.
 
-Use the [design system](docs/design/design-system.md): adaptive monochrome, light default, graphite dark. Approved stack choices are in [architecture decisions](docs/architecture/decisions.md); unresolved choices remain in [open decisions](docs/architecture/open-decisions.md).
+Use the [design system](docs/design/design-system.md): Ink light (default) and Ink dark, Instrument Serif and Instrument Sans. Approved stack choices are in [architecture decisions](docs/architecture/decisions.md); unresolved choices remain in [open decisions](docs/architecture/open-decisions.md).
 
 ## Implementation status
 

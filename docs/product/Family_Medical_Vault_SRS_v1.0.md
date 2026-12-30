@@ -461,7 +461,7 @@ The final UI is inspired by a dark restrained desktop dashboard and a light mini
 | Focus         | \#5757A2 | \#9494CE |
 | Danger        | \#B42318 | \#F87171 |
 
-Use Inter, 4px spacing increments, 10–14px card radii, thin borders, almost no shadows, Lucide outline icons, restrained motion and accessible contrast. Palette values may be adjusted only to satisfy accessibility while preserving the monochrome aesthetic.
+Use locally bundled Instrument Serif for headings and italic accents and Instrument Sans for UI and body text. In Ink (default light) and Ink dark, use 4px spacing increments, shared corner radii, thin borders, layered surfaces with soft shadows and subtle gradients, Lucide outline icons, restrained motion and accessible contrast. Palette values may be adjusted only to satisfy accessibility while preserving the Ink aesthetic.
 
 ## 4.2 Component and interaction policy
 

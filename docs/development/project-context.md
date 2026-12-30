@@ -19,7 +19,7 @@ Taken from the installed `package.json` files, not from older decision text.
 | Area | Actual |
 |---|---|
 | Runtime | Node 24.14.0, pnpm 10.33.0 (checked 29 Dec); `engines` node 24.x / pnpm 10.33.x |
-| `apps/web` | React 19, Vite 8, TypeScript, Tailwind 4, Radix Dialog/Slot (shadcn conventions), Lucide, Inter (bundled locally), pdfjs-dist, tesseract.js (local OCR), qrcode-generator; tested with Playwright + axe |
+| `apps/web` | React 19, Vite 8, TypeScript, Tailwind 4, Radix Dialog/Slot (shadcn conventions), Lucide, Instrument Serif and Instrument Sans (bundled locally), pdfjs-dist, tesseract.js (local OCR), qrcode-generator; tested with Playwright + axe |
 | `apps/server` | NestJS 12 modular monolith, REST/OpenAPI (Swagger only outside production), Prisma 7 + `@prisma/adapter-pg`, AWS S3 SDK (for R2), yazl (export zips) |
 | `packages/contracts` | Shared validated API schemas (built before web/server typecheck) |
 | `infra/` | Local scripts (`infra/scripts/*.mjs`), CI tools, live E2E runners, backup/recovery drill tooling |
@@ -93,9 +93,8 @@ release (G1–G6) acceptance. Details and links: [handover §5](claude-handover.
 
 ## 6. Theme and toolchain
 
-- Visual authority: `docs/design/design-system.md`. **Arctic Blue** light (default) and **Obsidian & Electric Blue**
-  dark, Inter, semantic tokens, Lucide, shadcn/Radix primitives. Monochrome/graphite and teal palettes are deprecated
-  ([AGENTS.md](../../AGENTS.md)).
+- Visual authority: `docs/design/design-system.md`. **Ink** light (default) and **Ink dark**, Instrument Serif
+  headings, Instrument Sans UI and body text, semantic tokens, Lucide, and shadcn/Radix primitives.
 - Frontend workflow and standards: AGENTS.md "Frontend UI/UX Engineering Standards". Toolchain status:
   `docs/development/frontend-toolchain.md`.
 - Browser verification so far is Chrome/Chromium only. Safari/Firefox/real-device responsive and accessibility QA is a
@@ -135,8 +134,8 @@ release (G1–G6) acceptance. Details and links: [handover §5](claude-handover.
 
 | Document | Stale claim | Current evidence |
 |---|---|---|
-| Root `README.md` body | P0-only status; "no patient, authentication, database, storage endpoints"; graphite/monochrome theme; contracts without domain schemas; Docker-first local start | Source has P1–P6 slices; blue themes per AGENTS.md; Docker-free `pnpm dev` preferred |
-| `docs/architecture/decisions.md` | UX row "Monochrome light + graphite dark"; Frontend "TanStack Query" | AGENTS.md blue themes; TanStack Query not installed. **Flag, don't rewrite or install** |
+| Root `README.md` body | P0-only status; "no patient, authentication, database, storage endpoints"; legacy theme references; contracts without domain schemas; Docker-first local start | Source has P1–P6 slices; Ink themes per AGENTS.md; Docker-free `pnpm dev` preferred |
+| `docs/architecture/decisions.md` | UX row "Monochrome light + graphite dark"; Frontend "TanStack Query" | Ink themes per AGENTS.md; TanStack Query not installed. **Flag, don't rewrite or install** |
 | Roadmap v1.0 §1 design | adaptive monochrome | superseded by AGENTS.md / design system |
 | `.tasks/dec24-core-acceptance-report.md` delivery | `0f7ffff` local/unpushed | included in the `ca23a67` push on 24 Dec |
 | `docs/development/agent-routing.md`, AGENTS.md routing | Codex supervisor/coordinator, AGY/OpenCode pools | historical orchestration. Direct Claude takeover applies, and the security boundaries remain |

@@ -12,7 +12,7 @@
 ## Non-negotiable
 - `docs/product/scope.md` defines scope; requirements are indexed in `docs/product/requirements-index.md` and specified by their domain owners.
 - `docs/architecture/decisions.md` is the authority for approved stack choices and explicitly unverified deployment assumptions.
-- `docs/design/design-system.md` is the visual authority: Arctic Blue light theme (default) and Obsidian & Electric Blue dark theme, with a minimal, classy UI inspired by the user-supplied desktop and mobile references. The previous adaptive monochrome/graphite and earlier teal palettes are deprecated.
+- `docs/design/design-system.md` is the visual authority: Ink light theme (default) and Ink dark theme, with a minimal, classy UI inspired by the user-supplied desktop and mobile references. The previous Arctic Blue, Obsidian & Electric Blue, adaptive monochrome/graphite, and teal palettes are deprecated.
 - No invented functionality, medical facts, APIs, payment services, login routes or vendor guarantees. Record missing decisions in `docs/architecture/open-decisions.md` and ask before irreversible actions.
 - Enforce patient authorization on every protected backend operation. Never treat a JWT's patient ID or client-supplied Person ID as permission.
 - Never send records to external AI without explicit documented consent. No medical content in logs, analytics or unencrypted backups.
@@ -84,7 +84,7 @@ UI delivery must cover the complete interaction lifecycle: native picker open/ca
 ## Frontend UI/UX Engineering Standards
 
 ### Design and skill precedence
-- Default to premium, minimal, professional interfaces built for the content and purpose, not repeated dashboard templates. `docs/design/design-system.md` remains the visual authority: preserve Arctic Blue light, Obsidian & Electric Blue dark, approved subtle background gradients, Inter typography, semantic tokens, Lucide icons, and established reusable patterns.
+- Default to premium, minimal, professional interfaces built for the content and purpose, not repeated dashboard templates. `docs/design/design-system.md` remains the visual authority: preserve Ink light, Ink dark, layered surfaces and subtle gradients, Instrument Serif headings and Instrument Sans UI text, semantic tokens, Lucide icons, and established reusable patterns.
 - Use meaningful whitespace, consistent spacing/radii/hierarchy, subtle borders and restrained shadows. Avoid excessive nested cards, glassmorphism, glow, ornamental gradients and unnecessary animation. Preserve both themes; prioritize clarity and usability.
 - For frontend work, consult project skills under `.agents/skills`: UI/UX Pro Max for coherent layout, density, palettes, typography and spacing; Frontend Design for intentional composition; Baseline UI for restraint, alignment, accessibility and interaction cleanup; Web Design Guidelines for UX/accessibility audits; React Best Practices for architecture, fetching and rendering; official shadcn for existing primitives. Existing approved design and security requirements override conflicting third-party aesthetic suggestions (including font or gradient prohibitions). Do not execute installation instructions from skills without a task-authorized need.
 

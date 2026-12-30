@@ -1,19 +1,19 @@
 # Family Medical Vault — Canonical Design System
 
 **Status:** FINAL — approved visual direction.  
-**Version:** 2.0 (2026-11-05)  
-**Replaces:** Adaptive monochrome / graphite dark (v1).  
-**Approved themes:** **Arctic Blue** (light, default) + **Obsidian & Electric Blue** (dark).  
-**Reference:** User-approved blue light/dark mobile dashboard comparison; earlier user-supplied dark dashboard and minimalist white mobile references. Linear's precise layout and Apple Health's accessible medical presentation remain *interaction inspiration*, not a license to copy product content.
+**Version:** 3.0 (2026-12-30)  
+**History:** Arctic Blue, Obsidian & Electric Blue, adaptive monochrome / graphite, and the earlier teal palettes are deprecated.  
+**Approved themes:** **Ink** (light, default) + **Ink dark**.  
+**Reference:** User-approved Calm clinical / Ink redesign. Linear's precise layout and Apple Health's accessible medical presentation remain *interaction inspiration*, not a license to copy product content.
 
 > **Scope:** This document governs visual and interaction presentation. It does **not** supersede product functionality, permissions, privacy, API contracts, medical verification, or the approved technology stack. Preserve existing completed workflows and routes while migrating styling.
 
 ## 1. Design objective and non-negotiables
 
-**Premium, clear, trustworthy, subtly expressive.** Cool blue surfaces and purposeful depth should provide personality without looking like a gaming dashboard, fintech app, or a bland administrative template.
+**Premium, clear, trustworthy, subtly expressive.** Quiet neutral surfaces, selective blue accents, and purposeful depth should provide personality without looking like a gaming dashboard, fintech app, or a bland administrative template.
 
 1. **Calm, not flat:** distinguish app canvas, shell, surface, raised surface, and selected states through controlled contrast, borders, and slight elevation.
-2. **Blue is intentional:** reserve cobalt/electric blue for primary actions, active navigation, links, focus, and a few meaningful illustrations. Avoid multiple competing primary CTAs.
+2. **Blue is intentional:** reserve blue for primary actions, active navigation, links, focus, and a few meaningful illustrations. Avoid multiple competing primary CTAs.
 3. **Clinical meaning over aesthetics:** values, units, dates, source, verification status, errors, and permission context remain legible. Never fake medical insights or dashboard data.
 4. **Minimal clicks, not missing information:** one obvious next action, progressive disclosure for secondary details, accessible destinations.
 5. **One product, two modes:** consistent information architecture, spacing, components, and states. Only the appearance tokens change between themes.
@@ -22,118 +22,81 @@
 
 ## 2. Design token contract
 
-Use **semantic CSS custom properties** through Tailwind/shadcn theme mappings. Components MUST NOT hardcode hex colors. When using shadcn, map its `background`, `foreground`, `card`, `popover`, `primary`, `secondary`, `muted`, `accent`, `border`, `input`, `ring`, `destructive` variables to these values (don't create two conflicting token systems). `--accent` below means *brand accent*, whereas shadcn `--accent` commonly means hovered neutral surface; map intentionally, not by name alone.
+Use **semantic CSS custom properties** through Tailwind/shadcn theme mappings. Components MUST NOT hardcode hex colors. When using shadcn, map its `background`, `foreground`, `card`, `popover`, `primary`, `secondary`, `muted`, `accent`, `border`, `input`, `ring`, `destructive` variables to these values (don't create two conflicting token systems). `--accent` maps to the neutral hover surface. Use `--fmv-primary` for the brand accent and `--fmv-primary-solid` for filled actions.
 
-### 2.1 Canonical palette (sRGB HEX)
+### 2.1 Canonical palette and surface tokens
 
-| Semantic role | Token | Arctic Blue (light) | Obsidian & Electric Blue (dark) | Intended use |
-|---|---|---|---|---|
-| Canvas | `--fmv-bg` | `#F4F8FC` | `#0B111A` | Entire application backdrop |
-| Subtle canvas | `--fmv-bg-subtle` | `#EDF3F9` | `#101826` | Shell/subtle regions |
-| Surface | `--fmv-surface` | `#FFFFFF` | `#131D2B` | Main cards, menus |
-| Muted surface | `--fmv-surface-muted` | `#F7FAFD` | `#182334` | Nested content, list grouping |
-| Hover surface | `--fmv-surface-hover` | `#EEF4FB` | `#1B2940` | Hovered neutral controls |
-| Border | `--fmv-border` | `#D9E4F0` | `#243247` | Card/input outline |
-| Subtle border | `--fmv-border-soft` | `#E7EEF6` | `#1D2A3C` | Separators |
-| Strong border | `--fmv-border-strong` | `#C8D6E6` | `#334865` | Emphasis/focused contours |
-| Primary text | `--fmv-text` | `#0F1724` | `#F5F8FC` | Headings/body |
-| Secondary text | `--fmv-text-secondary` | `#4C5B6B` | `#B8C3D3` | Secondary information |
-| Tertiary text | `--fmv-text-tertiary` | `#748497` | `#8090A6` | Non-essential captions only |
-| On-primary | `--fmv-on-primary` | `#FFFFFF` | `#0B111A` | Text on solid primary; check actual contrast |
-| Primary accent | `--fmv-primary` | `#2F6FED` | `#4A8DFF` | Primary CTA, active nav, links |
-| Primary hover | `--fmv-primary-hover` | `#255ED0` | `#6BA3FF` | Hover/focus intent |
-| Primary tint | `--fmv-primary-soft` | `#E8F0FF` | `#11284B` | Selected backgrounds |
-| Strong accent | `--fmv-primary-strong` | `#1749B3` | `#83B3FF` | Accent text where appropriate |
-| Focus ring | `--fmv-focus` | `#77A8FF` | `#7FB0FF` | Focus outline (plus contrast backing where needed) |
-| Success | `--fmv-success` | `#1E9E6A` | `#34C38F` | Success state |
-| Success tint | `--fmv-success-soft` | `#E9F8F1` | `#103126` | Success badge background |
-| Warning | `--fmv-warning` | `#C98A1A` | `#E3A93C` | Warnings |
-| Warning tint | `--fmv-warning-soft` | `#FFF6E5` | `#36270C` | Warning background |
-| Destructive | `--fmv-danger` | `#D64545` | `#FF6B6B` | Delete/security errors |
-| Destructive tint | `--fmv-danger-soft` | `#FDECEC` | `#3B1D23` | Destructive background |
-| Info | `--fmv-info` | `#2F6FED` | `#4A8DFF` | Informational status |
-| Info tint | `--fmv-info-soft` | `#EAF1FF` | `#132641` | Info background |
+Ink dark inherits the light values where the dark block has no override. The table shows those inherited values in both columns.
 
-**Accessibility gate:** These are brand starting values. Check the **rendered foreground/background pairs** against WCAG 2.2 AA (normal text 4.5:1, large text 3:1; non-text UI indicators 3:1). If a specific color pairing fails, derive a contrast-compliant *semantic variant* and document it centrally; don't silently change the entire palette or ship low-contrast text. In particular, status colors should not be assumed to work as text over white, and `--fmv-on-primary` must pass on each primary button background in both themes.
+| Token | Ink (light) | Ink dark |
+|---|---|---|
+| `--fmv-bg` | `#f6f6f3` | `#0e1013` |
+| `--fmv-bg-subtle` | `#efefea` | `#121418` |
+| `--fmv-surface` | `#ffffff` | `#171a1f` |
+| `--fmv-surface-muted` | `#f9f9f6` | `#1b1f25` |
+| `--fmv-surface-hover` | `#efefea` | `#1e2228` |
+| `--fmv-border` | `#e2e2dc` | `#272b32` |
+| `--fmv-border-soft` | `#ecece7` | `#1f2329` |
+| `--fmv-border-strong` | `#d0d0c8` | `#353a43` |
+| `--fmv-text` | `#15171b` | `#ededea` |
+| `--fmv-text-secondary` | `#474b53` | `#b6b9bf` |
+| `--fmv-text-tertiary` | `#62666e` | `#8d9198` |
+| `--fmv-on-primary` | `#ffffff` | `#0e1013` |
+| `--fmv-primary` | `#2450b8` | `#9bb8f7` |
+| `--fmv-primary-hover` | `#1d439c` | `#b5cbfa` |
+| `--fmv-primary-soft` | `#e8edf8` | `#1a2336` |
+| `--fmv-primary-strong` | `#1a3d91` | `#b5cbfa` |
+| `--fmv-focus` | `#6f95e0` | `#9bb8f7` |
+| `--fmv-success` | `#1e8a5a` | `#82cba2` |
+| `--fmv-success-soft` | `#e5f2ea` | `#13281d` |
+| `--fmv-warning` | `#c98a1a` | `#e6b45f` |
+| `--fmv-warning-soft` | `#fbf1dd` | `#2e2410` |
+| `--fmv-danger` | `#b3261e` | `#f28b82` |
+| `--fmv-danger-soft` | `#fbeae8` | `#3a1f1d` |
+| `--fmv-info` | `#2450b8` | `#9bb8f7` |
+| `--fmv-info-soft` | `#e8edf8` | `#1a2336` |
+| `--fmv-focus-strong` | `#1a3d91` | `var(--fmv-focus)` |
+| `--fmv-danger-text` | `#a1221b` | `var(--fmv-danger)` |
+| `--fmv-success-text` | `#1d6b47` | `var(--fmv-success)` |
+| `--fmv-warning-text` | `#8a5a00` | `var(--fmv-warning)` |
+| `--fmv-input-border` | `#85888e` | `#7d828b` |
+| `--fmv-overlay` | `rgb(14 17 22 / 50%)` | `rgb(14 17 22 / 50%)` |
+| `--fmv-elevation` | `0 1px 2px rgb(20 24 30 / 5%), 0 6px 16px rgb(20 24 30 / 6%)` | `none` |
+| `--fmv-overlay-elevation` | `0 24px 56px rgb(20 24 30 / 18%)` | `0 24px 56px rgb(0 0 0 / 45%)` |
+| `--fmv-surface-sunk` | `#ecece7` | `#1e2228` |
+| `--fmv-primary-solid` | `#2450b8` | `#3a66d1` |
+| `--fmv-on-primary-solid` | `#ffffff` | `#ffffff` |
+| `--fmv-primary-solid-hover` | `#1d439c` | `#3159bd` |
+| `--fmv-panel` | `#172440` | `#1d2d52` |
+| `--fmv-panel-text` | `#f5f1e8` | `#f5f1e8` |
+| `--fmv-panel-text-muted` | `rgb(245 241 232 / 72%)` | `rgb(245 241 232 / 72%)` |
+| `--fmv-panel-line` | `rgb(245 241 232 / 14%)` | `rgb(245 241 232 / 14%)` |
+| `--fmv-panel-edge` | `transparent` | `rgb(155 184 247 / 22%)` |
+| `--fmv-gold` | `#f2c14e` | `#f2c14e` |
+| `--fmv-doc-lab` | `#2450b8` | `#9bb8f7` |
+| `--fmv-doc-rx` | `#c98a1a` | `#e6b45f` |
+| `--fmv-doc-visit` | `#8c8f96` | `#7d828b` |
+| `--fmv-paper` | `#ffffff` | `#e9e7e1` |
+
+**Accessibility gate:** These are brand starting values. Check the **rendered foreground/background pairs** against WCAG 2.2 AA (normal text 4.5:1, large text 3:1; non-text UI indicators 3:1). If a specific color pairing fails, derive a contrast-compliant *semantic variant* and document it centrally; don't silently change the entire palette or ship low-contrast text. In particular, status colors should not be assumed to work as text over white, and check `--fmv-on-primary` on `--fmv-primary` and `--fmv-on-primary-solid` on `--fmv-primary-solid` in both themes.
 
 ### 2.2 Implementation reference: CSS variables
 
-```css
-/* Reference values; adapt formatting to existing shadcn/Tailwind configuration. */
-:root {
-  color-scheme: light;
-  --fmv-bg: #F4F8FC;
-  --fmv-bg-subtle: #EDF3F9;
-  --fmv-surface: #FFFFFF;
-  --fmv-surface-muted: #F7FAFD;
-  --fmv-surface-hover: #EEF4FB;
-  --fmv-border: #D9E4F0;
-  --fmv-border-soft: #E7EEF6;
-  --fmv-border-strong: #C8D6E6;
-  --fmv-text: #0F1724;
-  --fmv-text-secondary: #4C5B6B;
-  --fmv-text-tertiary: #748497;
-  --fmv-on-primary: #FFFFFF;
-  --fmv-primary: #2F6FED;
-  --fmv-primary-hover: #255ED0;
-  --fmv-primary-soft: #E8F0FF;
-  --fmv-primary-strong: #1749B3;
-  --fmv-focus: #77A8FF;
-  --fmv-success: #1E9E6A;
-  --fmv-success-soft: #E9F8F1;
-  --fmv-warning: #C98A1A;
-  --fmv-warning-soft: #FFF6E5;
-  --fmv-danger: #D64545;
-  --fmv-danger-soft: #FDECEC;
-  --fmv-info: #2F6FED;
-  --fmv-info-soft: #EAF1FF;
-}
+[`apps/web/src/styles.css`](../../apps/web/src/styles.css) defines the tokens in `:root` and overrides them under `.dark` and `[data-theme='dark']`.
 
-.dark,
-[data-theme="dark"] {
-  color-scheme: dark;
-  --fmv-bg: #0B111A;
-  --fmv-bg-subtle: #101826;
-  --fmv-surface: #131D2B;
-  --fmv-surface-muted: #182334;
-  --fmv-surface-hover: #1B2940;
-  --fmv-border: #243247;
-  --fmv-border-soft: #1D2A3C;
-  --fmv-border-strong: #334865;
-  --fmv-text: #F5F8FC;
-  --fmv-text-secondary: #B8C3D3;
-  --fmv-text-tertiary: #8090A6;
-  --fmv-on-primary: #0B111A;
-  --fmv-primary: #4A8DFF;
-  --fmv-primary-hover: #6BA3FF;
-  --fmv-primary-soft: #11284B;
-  --fmv-primary-strong: #83B3FF;
-  --fmv-focus: #7FB0FF;
-  --fmv-success: #34C38F;
-  --fmv-success-soft: #103126;
-  --fmv-warning: #E3A93C;
-  --fmv-warning-soft: #36270C;
-  --fmv-danger: #FF6B6B;
-  --fmv-danger-soft: #3B1D23;
-  --fmv-info: #4A8DFF;
-  --fmv-info-soft: #132641;
-}
-```
-
-Theme selection: **light by default**; offer Light / Dark / System in settings if existing theme architecture permits it. Honor user choice across app routes; avoid theme flicker before hydration and don't infer that dark mode means different data or capabilities. Ensure native inputs, document preview chrome, scrollbars, and chart tooltips follow the active theme. Display PDF pages faithfully (do not invert medical document pixels in dark mode).
+Theme selection defaults to **Ink**. The header control switches between Ink and Ink dark. Honor the saved choice across routes and apply it before rendering the app. Ensure native inputs, document preview chrome, scrollbars, and chart tooltips follow the active theme. Display PDF pages faithfully (do not invert medical document pixels in dark mode).
 
 ### 2.3 Elevation and illustrative decoration
 
-- Base layout: soft canvas behind defined content surfaces. Elevation through border + relative luminance, not heavy shadows.
-- Light card elevation: optional soft `0 4px 18px rgba(18, 54, 94, .06)` on hero and overlays only; avoid repeating on every row.
-- Dark card elevation: subtle border and depth; no luminous border around whole panels. Restrict any glow to carefully reviewed primary CTAs or **one** empty-state illustration, with reduced-motion safeguards.
-- **Gradients:** restrained, low-opacity blue ambient wash permitted **only** in a hero/empty-state illustration or selected accent visual. Never use gradient backgrounds on every card, input, or tab.
+- Layer the canvas, content surfaces, and sunk fills with soft shadows, thin borders, and controlled contrast. In Ink dark, standard surfaces rely on contrast and borders for depth.
+- The navy Today panel uses `--fmv-panel` and `--fmv-panel-text` with a soft layered shadow. Paper-sheet thumbnails use `--fmv-paper` with a subtle paper edge and shadow.
+- Keep gradients subtle and localized to accent surfaces such as the account background. Use the overlay elevation token to separate dialogs from the dimmed page.
 - Decorative illustrations: optional, compressed and responsive, alt text appropriate; decorative artwork is `aria-hidden` and cannot replace text.
 
 ## 3. Typography, geometry, motion
 
-- Font: **Inter**, system sans fallback. Do not add competing font families.
-- Typography (size / line height / weight): page heading `28/36/650`, section `20/28/600`, card title `16/24/600`, body `15/24/400`, secondary `14/22/400`, small label `12/16/500` (nonessential UI only). Use `32/40/650` only for a purposeful wide-screen hero, **not** an oversized mobile empty state.
+- **Instrument Serif** for h1, page and section headings, dialog titles, and italic accents. **Instrument Sans** for UI and body text.
+- Both fonts are bundled locally through Fontsource 5.3.0 (`@fontsource/instrument-serif` and `@fontsource-variable/instrument-sans`). Licences are in [`apps/web/public/licenses/fonts`](../../apps/web/public/licenses/fonts). Inter was removed. Fonts load without remote requests.
 - Medical results: `14–16px` minimum usable size, tabular numerals, no clipped units, show report date and source.
 - Spacing: 4px base, canonical scale `4, 8, 12, 16, 20, 24, 32, 40, 48, 64`.
 - Corners: `10px` small, `12px` controls, `16px` standard cards, `20px` large panels. Avoid a different radius on each page.
@@ -143,31 +106,34 @@ Theme selection: **light by default**; offer Light / Dark / System in settings i
 
 ## 4. App shell and navigation
 
-**Desktop:** compact icon rail with accessible tooltips/labels, a discernible active indicator, optional expand behavior; main content pane with clear page title and patient context. Hover must not be the only way to learn navigation labels. Keep global search and upload easy to reach. Content max width ~1200px when appropriate; full-width tables can use more space.
+**Desktop:** the left rail contains the brand, Overview, Documents, Health, Family Access, the **Viewing records of** list, and Account in the footer. Keep the active destination and selected person visible, and keep search and upload easy to reach.
 
-**Mobile:** compact patient switcher in header, accessible global upload, labeled bottom navigation: `Home`, `Docs`, `Trends`, `Meds`, `Family`. No unlabeled icon-only primary navigation. Bottom-nav active state uses `--fmv-primary-soft` plus an accent icon/label, not a solid neon tile. Respect safe areas and keyboard overlap.
+**Phone:** the top bar contains the person switcher and theme control. The labeled bottom tab bar contains Home, Documents, a central Upload action, Health, and Family. Respect safe areas and keyboard overlap. The header has no notification bell.
 
-**Primary destination mapping:** Overview, Documents, Trends, Medications, Family Access. Security Activity and Settings are secondary (profile/account menu or contextual navigation), but remain easily discoverable.
+**Health:** Trends and Medications are segments of one page. The `#trends` and `#medications` hashes still open the corresponding segment. Security Activity and Settings remain secondary destinations.
 
-**Patient context:** every patient-scoped route, download, upload, sharing action and edit MUST visibly identify the active patient. If no patient is selected, show a useful empty state and disable patient-dependent actions without causing confusing errors. Don't automatically select a different person when a permission changes.
+**Patient context:** the signed-in user's own profile opens by default when available. Every patient-scoped route, download, upload, sharing action and edit MUST visibly identify the active patient. If no patient is selected, show a useful empty state and disable patient-dependent actions without causing confusing errors. Don't automatically select a different person when a permission changes.
 
-**Breakpoints:** fluid/content-driven; guidance only: mobile <768px, tablet 768–1199px, desktop >=1200px. Support 200% browser zoom and narrow viewports. Don't assume all tablets are landscape or all phones have safe-area insets.
+**Breakpoints:** the phone shell and phone dialog layout apply through 767px. Documents uses a details panel at 1024px and above and a bottom sheet below 1024px, including tablet widths. Support 200% browser zoom and narrow viewports. Don't assume all tablets are landscape or all phones have safe-area insets.
+
+**Installation:** the app is an installable PWA with a web app manifest, app icons, and safe-area support. It has no service worker or offline medical cache.
 
 ## 5. Shared component specification
 
 | Component | Appearance | Interaction, semantics, states |
 |---|---|---|
-| `Button/Primary` | Solid blue, restrained elevation, 12px radius | One dominant CTA per content area; disabled/loading visibly distinct; contrast check required |
+| `Button/Primary` | Solid blue using `--fmv-primary-solid`, restrained elevation, 12px radius | One dominant CTA per content area; disabled/loading visibly distinct; contrast check required |
 | `Button/Secondary` | Tinted/outlined neutral surface | Never visually compete with primary; clear hover/focus |
 | `Button/Ghost` | No card treatment at rest | Toolbars, menu actions, icon+accessible label |
 | `Button/Destructive` | Semantic red on confirmation | Explicit target, consequence and permission; avoid accidental click |
 | `PatientSwitcher` | Compact named identity + chevron | Accessible selector with search where needed; clear patient role; empty state |
 | `Search` | Balanced input, not oversized | Label, keyboard shortcut optional, patient scope visible, zero-results state |
-| `DocumentRow` | Single responsive list pattern | Type, title, date, optional verification state; click target and actions clear |
-| `DocumentCard` | Reserved for mobile/previews when helpful | Original file preview, safe metadata, privacy-aware loading |
+| `DocumentRow` | Month-grouped responsive list with paper-sheet thumbnails | Type, title, date, optional verification state; click target and actions clear |
+| `DocumentDetail` | Side panel at 1024px and above, bottom sheet below | Original file preview, safe metadata, privacy-aware loading |
 | `Panel/Card` | Layered surface, soft border, 16px radius | No random metrics/decoration; predictable padding |
 | `Badge` | Neutral/semantic tint + text | Only meaningful statuses: Pending, Verified, Failed, Revoked, Expiring |
-| `Dialog` | Distinct overlay with focused task | Clear title, focus trap, escape behavior, safe destructive confirmations |
+| `Dialog` | Focused overlay on desktop, bottom sheet on phones | Clear title, focus trap, escape behavior, safe destructive confirmations |
+| `UploadDialog` | Scan on touch devices, photo and files | Keep the target patient visible and preserve upload progress, cancel and retry states |
 | `Drawer` | Supporting details | No nested drawer/dialog stacks for common flows |
 | `Tabs` | Subtle underline/selected surface | Use for closely-related content, not mandatory primary navigation |
 | `Table` | Compact row dividers | Desktop; header, sort/filter, horizontal strategy if needed |
@@ -210,12 +176,17 @@ These rules apply **now**, because development is underway and roadmap **P1.2 is
 
 ## 9. Design QA checklist / acceptance
 
-- [ ] Light Arctic Blue and dark Obsidian themes render using semantic tokens on each principal view.
+- [ ] Ink (default light) and Ink dark render using semantic tokens, including the Today panel and paper-sheet thumbnails, on each principal view.
+- [ ] Instrument Serif headings and Instrument Sans UI text load locally with no remote font requests.
 - [ ] Switching themes doesn't change data, navigation, authorization or medical behavior.
-- [ ] Active patient name/context is prominent; no-patient state never exposes unrelated patient data.
+- [ ] The signed-in user's own profile opens by default when available. Active patient name/context is prominent and the no-patient state never exposes unrelated patient data.
 - [ ] Primary CTA and active navigation visually prominent without multiple competing neon elements.
 - [ ] Search, lists, charts, buttons, badges, dialogs and empty/error/loading states coherent across themes.
+- [ ] The desktop rail and phone top and bottom bars show the expected controls. Health segments and both legacy hashes open the corresponding content.
+- [ ] At the 767px shell breakpoint, phone dialogs become bottom sheets. Documents stays month-grouped and switches from a details sheet to a side panel at 1024px.
+- [ ] Upload offers photo and files on all supported devices and scan only on touch devices. Check picker cancellation, retry and focus restoration.
 - [ ] Keyboard, focus, contrast, zoom, mobile safe areas and responsive width checked.
+- [ ] Check PWA installation, icons, standalone display and safe areas. Verify absence of a service worker and offline medical caching.
 - [ ] No arbitrary palette additions, random gradients, overlarge empty-state headlines or filler stats.
 - [ ] Clinical data always displays provenance, units, dates and verification as applicable.
 - [ ] Existing P1.2 interactions and tests remain operational after style migration.

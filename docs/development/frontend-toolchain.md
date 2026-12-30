@@ -21,7 +21,7 @@ The four initial Hooks findings are historical: the reviewed exceptions describe
 ## Existing environment
 
 Repository: `family-medical-vault`; frontend: `apps/web`. Node 24.14.0, pnpm 10.33.0, npm/npx 11.9.0, Python 3.9.6 and local Google Chrome available.
-React 19.3.1 + Vite 8.3.5, TypeScript, Tailwind 4.3.4, shadcn new-york/Radix, Inter and Lucide are retained. Navigation uses URL hashes; state uses local hooks and patient context, without a separate routing/state library. Existing Playwright 1.64.1 and axe-core/Playwright 4.14.0 provide desktop/mobile accessibility and interaction coverage.
+React 19.3.1 + Vite 8.3.5, TypeScript, Tailwind 4.3.4, shadcn new-york/Radix, and Lucide are retained. Instrument Serif and Instrument Sans are bundled locally with Fontsource 5.3.0, with licences in `apps/web/public/licenses/fonts` and no remote font requests. Navigation uses URL hashes; state uses local hooks and patient context, without a separate routing/state library. Existing Playwright 1.64.1 and axe-core/Playwright 4.14.0 provide desktop/mobile accessibility and interaction coverage.
 The initial Git working tree was clean. Existing canonical instructions remain intact.
 
 ## Installed skills
@@ -40,7 +40,7 @@ All are project-scoped in `.agents/skills`, with `SKILL.md` and upstream support
 
 Upstream definitions and installer packages were inspected first. Five source directories were installed with Codex's official skill-installer helper rather than running a second skill-manager CLI; the Vercel directory name above is the verified upstream path. UI/UX Pro Max was installed using its reviewed CLI. Its six unsolicited bundled brand/presentation/design skills were removed to avoid duplicate guidance. No application dependency was added for skills. Its local Python search returned three form-validation results successfully.
 
-`AGENTS.md` makes the existing design system authoritative over conflicting third-party suggestions: preserve Arctic Blue, Obsidian/Electric Blue, Inter and approved subtle gradients. Do not apply Next.js-specific React recommendations to this Vite SPA or install speculative motion/state libraries.
+`AGENTS.md` makes the existing design system authoritative over conflicting third-party suggestions: preserve Ink light and Ink dark, Instrument Serif headings, Instrument Sans UI and body text, and approved subtle gradients. Do not apply Next.js-specific React recommendations to this Vite SPA or install speculative motion/state libraries.
 
 ## MCP configuration and verified functionality
 

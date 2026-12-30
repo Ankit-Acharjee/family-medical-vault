@@ -8,7 +8,7 @@
 
 ## UX-01 — Classy restraint with a distinct identity
 
-**Requirement:** Deliver a premium, clean, low-noise interface with deliberate typography, clear visual hierarchy, restrained color, subtle layered surfaces, and concise Lucide outline icons. Use the approved **Arctic Blue** light theme and **Obsidian & Electric Blue** dark theme. The electric/cobalt accent is selective, not an excuse for colorful cards or prominent decorative effects.
+**Requirement:** Deliver a premium, clean, low-noise interface with deliberate typography, clear visual hierarchy, restrained color, subtle layered surfaces, and concise Lucide outline icons. Use the approved **Ink** light theme and **Ink dark** theme. The ink-blue accent is selective, not an excuse for colorful cards or prominent decorative effects.
 
 **Acceptance checks:**
 - Primary action, patient context, and relevant content are visually distinct without competing highlights.
@@ -18,7 +18,7 @@
 
 ## UX-02 — Theme consistency
 
-**Requirement:** **Arctic Blue is the default light theme** and **Obsidian & Electric Blue is the dark theme**. Both themes share identical information architecture, interaction semantics, content, and accessible state indications. Support explicit user choice; optionally honor system preference when no choice has been saved, while retaining the approved initial light default.
+**Requirement:** **Ink is the default light theme** and **Ink dark is the dark theme**. Both themes share identical information architecture, interaction semantics, content, and accessible state indications. Support explicit user choice; optionally honor system preference when no choice has been saved, while retaining the approved initial light default.
 
 **Acceptance checks:**
 - All principal pages and interaction states work in both themes without hiding or rearranging information merely because a theme changed.
@@ -154,7 +154,7 @@ These flows specify the minimum interaction sequence and expected behavior. The 
 - **Privacy-first:** Never publish patient content to public storage, notification previews, telemetry, or third-party AI without approved consent and access rules.
 - **Meaningful states:** Loading, no access, empty, unavailable, pending processing, and failure are separate states with appropriate recovery actions.
 - **Source before inference:** Clinically important output must be distinguishable from verified source data.
-- **One coherent design system:** Use `design-system.md` for Arctic Blue / Obsidian & Electric Blue tokens and component styling; do not duplicate theme palettes here.
+- **One coherent design system:** Use `design-system.md` for Ink / Ink dark tokens and component styling; do not duplicate theme palettes here.
 - **Incremental migration:** Existing screens and flows already built through roadmap milestone **P1.2** must retain working behavior while styling is updated. Do not restart completed phases merely to apply the new theme.
 - **Out of scope:** No consultation-intake forms, medical finance/insurance module, decorative analytics, or unnecessary multi-step wizards.
 

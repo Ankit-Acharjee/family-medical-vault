@@ -3,7 +3,7 @@
 **Status:** FINAL visual/UX guidance; incremental adoption during active development.  
 **Version:** 1.0 (2026-11-05)  
 **Dependencies:** [`design-system.md`](./design-system.md), approved SRS and roadmap.  
-**Theme:** Arctic Blue light / Obsidian & Electric Blue dark.  
+**Theme:** Ink light / Ink dark.  
 **Important:** P1.2 is already complete. **Do not reimplement completed features, invent API contracts, or treat future screens as currently functional.** Apply these patterns when each existing or upcoming screen is touched.
 
 ## 0. Common screen framework (all authenticated routes)
@@ -149,7 +149,7 @@
 **Job:** Account self-service and clear privacy controls.
 
 - Sections: Account & sign-in, Theme, Security, AI consent, data/export/deletion controls according to implemented scope.
-- Theme chooser: `Light — Arctic Blue`, `Dark — Obsidian`, `System` (where supported). Default light; maintain selection across routes.
+- Theme chooser: `Light — Ink`, `Dark — Ink dark`, `System` (where supported). Default light; maintain selection across routes.
 - AI settings: external processors **off by default**; disclose provider, purpose, data category and safeguards before consent.
 - Account deactivation and patient-profile deletion are distinct operations; consequences clearly stated.
 - No default admin ability to read all patient medical data.
@@ -173,7 +173,7 @@ For every route, QA should check these dimensions:
 
 | Dimension | Required checks |
 |---|---|
-| Theme | Arctic Blue light; Obsidian dark |
+| Theme | Ink light; Ink dark |
 | Width | 320–390px phone; 768px tablet; 1280px+ desktop; 200% zoom |
 | Data | No patient; no records; populated; many records |
 | Network | Loading; slow; offline/unavailable; retryable error |
