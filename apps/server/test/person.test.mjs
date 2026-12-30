@@ -56,12 +56,13 @@ async function setup(run) {
 }
 
 test('own Person requires a verified account session and denies recovery, revoked and unknown sessions', async () =>
-  setup(async ({ auth, provider, call }) => {
+  setup(async ({ auth, provider, call, staleProviderCheck }) => {
     assert.equal((await call()).status, 401);
     assert.equal((await call('POST', { displayName: 'Fixture' })).status, 401);
     assert.equal((await call('GET', undefined, 'a'.repeat(43))).status, 401);
     const session = await auth.login('fixture@example.test', 'synthetic');
     provider.tokens.clear();
+    staleProviderCheck();
     assert.equal((await call('GET', undefined, session)).status, 401);
     const flow = await auth.begin('recover', 'fixture@example.test');
     const sent = provider.sent.at(-1);

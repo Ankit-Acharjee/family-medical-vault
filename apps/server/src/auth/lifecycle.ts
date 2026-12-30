@@ -46,11 +46,32 @@ export async function assertActivePrincipal(
     authGeneration?: string;
   },
 ) {
-  const generation = principal.authGeneration ?? '0';
-  if (!validOrder(generation) || !principal.issuer || !principal.subject)
+  await lockActivePrincipal(db, principal);
+  const state = await readLifecycle(db, principal.issuer, principal.subject);
+  assertActiveState(principal, state);
+}
+// Split form for callers that fold the lifecycle read into a combined query:
+// the shared lock must be taken in its own statement first, so the later
+// READ COMMITTED statement snapshots after any in-flight transition commits.
+export async function lockActivePrincipal(
+  db: Prisma.TransactionClient,
+  principal: { issuer: string; subject: string; authGeneration?: string },
+) {
+  if (
+    !validOrder(principal.authGeneration ?? '0') ||
+    !principal.issuer ||
+    !principal.subject
+  )
     throw new NotFoundException();
   await lockLifecycle(db, principal.issuer, principal.subject);
-  const state = await readLifecycle(db, principal.issuer, principal.subject);
-  if (state.deactivatedAt || state.generation !== generation)
+}
+export function assertActiveState(
+  principal: { authGeneration?: string },
+  state: Pick<LifecycleState, 'generation' | 'deactivatedAt'>,
+) {
+  if (
+    state.deactivatedAt ||
+    state.generation !== (principal.authGeneration ?? '0')
+  )
     throw new NotFoundException();
 }

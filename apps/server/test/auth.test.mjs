@@ -6,7 +6,10 @@ import {
 } from '@nestjs/common';
 import { createApplication } from '../dist/application.js';
 import { authConfig } from '../dist/auth/auth.config.js';
-import { SupabaseProvider } from '../dist/auth/supabase.provider.js';
+import {
+  ProviderUnavailableResponse,
+  SupabaseProvider,
+} from '../dist/auth/supabase.provider.js';
 import { digest, opaque, seal, unseal } from '../dist/auth/auth.crypto.js';
 import { config, fixture } from './support/auth-fixture.mjs';
 
@@ -103,13 +106,119 @@ test('session encryption authenticates ciphertext and row binding; no tokens or 
 test('concurrent protected requests serialize refresh, then provider revocation denies an unexpired application session', async () => {
   const f = fixture();
   const id = await f.auth.login('fixture@example.test', 'synthetic-password');
+  // Inside the re-check window, requests use the stored provider session.
+  const issued = f.provider.serial;
+  await Promise.all(Array.from({ length: 5 }, () => f.auth.account(id)));
+  assert.equal(
+    f.provider.serial,
+    issued,
+    'recent check skips provider refresh',
+  );
+  // Past the window, concurrent requests serialize on the row lock: exactly one
+  // refresh rotates the token and the others reuse the stored result.
+  f.staleProviderCheck();
   const values = await Promise.all(
     Array.from({ length: 5 }, () => f.auth.account(id)),
   );
   assert.ok(values.every((v) => v.email === 'fixture@example.test'));
+  assert.equal(f.provider.serial, issued + 1, 'one serialized refresh');
   f.provider.tokens.clear();
+  // Provider-side revocation is enforced at the next re-check, not before.
+  await f.auth.account(id);
+  f.staleProviderCheck();
   await assert.rejects(f.auth.account(id), UnauthorizedException);
   assert.equal(f.store.rows.size, 0);
+});
+
+test('a provider 429 keeps the session; uncertain failures still drop it', async () => {
+  const f = fixture();
+  const id = await f.auth.login('fixture@example.test', 'synthetic-password');
+  f.staleProviderCheck();
+  const before = f.decode(f.store.rows.get(digest(id))).refreshedAt;
+  f.provider.failure = new ProviderUnavailableResponse();
+  await assert.rejects(f.auth.account(id), ServiceUnavailableException);
+  assert.equal(f.store.rows.size, 1, 'session survives a rate-limited refresh');
+  assert.equal(
+    f.decode(f.store.rows.get(digest(id))).refreshedAt,
+    before,
+    'a refused refresh does not count as a provider check',
+  );
+  f.provider.failure = null;
+  const serial = f.provider.serial;
+  assert.equal(
+    (await f.auth.account(id)).email,
+    'fixture@example.test',
+    'the kept refresh token still works',
+  );
+  assert.equal(
+    f.provider.serial,
+    serial + 1,
+    'the retry re-checks the provider',
+  );
+});
+
+test('recovery sessions and future refreshedAt values always re-check the provider', async () => {
+  const f = fixture();
+  const flow = await f.auth.begin('recover', 'fixture@example.test');
+  const data = f.decode(f.store.rows.get(digest(flow.id)));
+  const recovery = await f.auth.callback(
+    flow.id,
+    f.provider.issue(data),
+    data.state,
+  );
+  f.provider.tokens.clear();
+  await assert.rejects(f.auth.recovery(recovery.id), UnauthorizedException);
+
+  const g = fixture();
+  const id = await g.auth.login('fixture@example.test', 'synthetic-password');
+  const row = g.store.rows.get(digest(id));
+  const session = g.decode(row);
+  session.refreshedAt = Date.now() + 10 * 60_000;
+  row.payload = seal(session, config.encryptionKey, row.idHash);
+  const serial = g.provider.serial;
+  await g.auth.account(id);
+  assert.equal(g.provider.serial, serial + 1, 'clock-skewed check refreshes');
+});
+
+test('provider errors: only 429 is a keepable refusal; 5xx, network and timeouts are uncertain', async () => {
+  const respond = (status) => async () =>
+    new globalThis.Response('{}', {
+      status,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  const cases = [
+    [respond(429), true],
+    [respond(500), false],
+    [respond(502), false],
+    [respond(503), false],
+    [respond(504), false],
+    [
+      async () => {
+        throw new TypeError('synthetic network failure');
+      },
+      false,
+    ],
+    [
+      async () => {
+        throw new globalThis.DOMException('synthetic timeout', 'TimeoutError');
+      },
+      false,
+    ],
+  ];
+  for (const [request, keepable] of cases) {
+    const provider = new SupabaseProvider(config, request);
+    for (const call of [
+      () => provider.refresh('synthetic-refresh'),
+      () => provider.login('fixture@example.test', 'synthetic-password'),
+    ]) {
+      const error = await call().then(
+        () => null,
+        (e) => e,
+      );
+      assert.ok(error instanceof ServiceUnavailableException);
+      assert.equal(error instanceof ProviderUnavailableResponse, keepable);
+    }
+  }
 });
 
 test('expired, idle, malformed, disabled and uncertain refresh sessions fail closed', async () => {
@@ -127,6 +236,7 @@ test('expired, idle, malformed, disabled and uncertain refresh sessions fail clo
     if (mode === 'banned') f.provider.failure = new UnauthorizedException();
     if (mode === 'timeout')
       f.provider.failure = new ServiceUnavailableException();
+    if (mode === 'banned' || mode === 'timeout') f.staleProviderCheck();
     await assert.rejects(f.auth.account(id));
     assert.equal(f.store.rows.size, 0);
   }
@@ -277,7 +387,7 @@ test('HTTP cookies are opaque/HttpOnly; logout and replay fail even if provider 
   }));
 
 test('HTTP limiter storage failure is sanitized and retains the session for recovery', async () =>
-  server(async ({ call, jar, store, provider, events }) => {
+  server(async ({ call, jar, store, provider, events, staleProviderCheck }) => {
     const login = await call('login', {
       email: 'fixture@example.test',
       password: 'synthetic-password',
@@ -285,6 +395,8 @@ test('HTTP limiter storage failure is sanitized and retains the session for reco
     assert.equal(login.status, 200);
     const session = jar.get('fmv_session');
     assert.ok(session);
+    // Past the re-check window, so reaching the session would refresh.
+    staleProviderCheck();
     const serial = provider.serial;
     const originalLimit = store.limit;
     const probe = 'synthetic-private-limiter-probe';

@@ -3,7 +3,7 @@ import { UnauthorizedException } from '@nestjs/common';
 import { AuthStore } from '../../dist/auth/auth.store.js';
 import { AuthProvider } from '../../dist/auth/supabase.provider.js';
 import { AuthService } from '../../dist/auth/auth.service.js';
-import { challenge, unseal } from '../../dist/auth/auth.crypto.js';
+import { challenge, seal, unseal } from '../../dist/auth/auth.crypto.js';
 
 export const config = {
   origin: 'http://localhost:5173',
@@ -245,5 +245,20 @@ export function fixture() {
     provider,
     auth,
     decode: (row) => unseal(row.payload, config.encryptionKey, row.idHash),
+    // Ages every stored session past the provider re-check window.
+    staleProviderCheck: () => staleProviderCheck(store),
   };
+}
+export function staleProviderCheck(store) {
+  for (const row of store.rows.values()) {
+    let data;
+    try {
+      data = unseal(row.payload, config.encryptionKey, row.idHash);
+    } catch {
+      continue;
+    }
+    if (typeof data.refreshedAt !== 'number') continue;
+    data.refreshedAt = Date.now() - 6 * 60_000;
+    row.payload = seal(data, config.encryptionKey, row.idHash);
+  }
 }

@@ -221,6 +221,7 @@ const invalidSessions = [
           ),
       );
       f.provider.refresh = (token) => rejectingProvider.refresh(token);
+      f.staleProviderCheck();
       return session;
     },
   ],

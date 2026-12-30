@@ -372,32 +372,35 @@ async function httpSetup(run) {
 }
 
 test('patient-list HTTP requires a current account session before reaching authorization storage', async () =>
-  httpSetup(async ({ auth, provider, access, call, login }) => {
-    for (const session of [undefined, 'a'.repeat(43)])
-      assert.equal((await call(session)).status, 401);
-    assert.equal(access.calls.length, 0);
-    const flow = await auth.begin('recover', 'fixture@example.test');
-    const sent = provider.sent.at(-1);
-    provider.codes.set('access-recovery', {
-      challenge: sent.challenge,
-      email: 'fixture@example.test',
-    });
-    const recovery = await auth.callback(
-      flow.id,
-      'access-recovery',
-      new URL(sent.redirect).searchParams.get('state'),
-    );
-    assert.equal((await call(recovery.id)).status, 403);
-    assert.equal(access.calls.length, 0);
-    const revoked = await login();
-    await auth.logout(revoked);
-    assert.equal((await call(revoked)).status, 401);
-    assert.equal(access.calls.length, 0);
-    const providerRevoked = await login();
-    provider.tokens.clear();
-    assert.equal((await call(providerRevoked)).status, 401);
-    assert.equal(access.calls.length, 0);
-  }));
+  httpSetup(
+    async ({ auth, provider, access, call, login, staleProviderCheck }) => {
+      for (const session of [undefined, 'a'.repeat(43)])
+        assert.equal((await call(session)).status, 401);
+      assert.equal(access.calls.length, 0);
+      const flow = await auth.begin('recover', 'fixture@example.test');
+      const sent = provider.sent.at(-1);
+      provider.codes.set('access-recovery', {
+        challenge: sent.challenge,
+        email: 'fixture@example.test',
+      });
+      const recovery = await auth.callback(
+        flow.id,
+        'access-recovery',
+        new URL(sent.redirect).searchParams.get('state'),
+      );
+      assert.equal((await call(recovery.id)).status, 403);
+      assert.equal(access.calls.length, 0);
+      const revoked = await login();
+      await auth.logout(revoked);
+      assert.equal((await call(revoked)).status, 401);
+      assert.equal(access.calls.length, 0);
+      const providerRevoked = await login();
+      provider.tokens.clear();
+      staleProviderCheck();
+      assert.equal((await call(providerRevoked)).status, 401);
+      assert.equal(access.calls.length, 0);
+    },
+  ));
 
 test('patient-list HTTP binds authorization to session principal, reflects revocation, and never enumerates other patients', async () =>
   httpSetup(async ({ access, call, login }) => {

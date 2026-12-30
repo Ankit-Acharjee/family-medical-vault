@@ -16,7 +16,10 @@ import {
 } from './auth.crypto.js';
 import { AuthStore } from './auth.store.js';
 import type { SessionTransaction, StoredSession } from './auth.store.js';
-import { AuthProvider } from './supabase.provider.js';
+import {
+  AuthProvider,
+  ProviderUnavailableResponse,
+} from './supabase.provider.js';
 import type { ProviderSession } from './supabase.provider.js';
 import { createHmac } from 'node:crypto';
 import { validOrder } from './lifecycle.js';
@@ -36,11 +39,17 @@ type LoginSession = {
   provider: ProviderSession;
   until: number;
   idleUntil: number;
+  // Last successful provider check (login or refresh), epoch milliseconds.
+  refreshedAt?: number;
 };
 type Outcome<T> = { value: T; error?: never } | { error: Error; value?: never };
 const IDLE = 30 * 60_000;
 const ABSOLUTE = 12 * 60 * 60_000;
 const FLOW = 30 * 60_000;
+// Account sessions re-check the provider (ban/revocation) at most this often.
+// Local sign-out, lifecycle generation and expiry are still checked every request.
+const PROVIDER_RECHECK = 5 * 60_000;
+const ACTIVITY_WRITE = 60_000;
 
 @Injectable()
 export class AuthService implements OnModuleDestroy {
@@ -156,6 +165,7 @@ export class AuthService implements OnModuleDestroy {
               attemptOrder,
               until,
               idleUntil: Math.min(until, now + IDLE),
+              refreshedAt: now,
             },
             until,
           ),
@@ -341,20 +351,33 @@ export class AuthService implements OnModuleDestroy {
           await tx.remove(record.idHash);
           return { error: new UnauthorizedException() };
         }
+        const now = Date.now();
+        const recent =
+          session.kind === 'account' &&
+          typeof session.refreshedAt === 'number' &&
+          session.refreshedAt <= now &&
+          now - session.refreshedAt < PROVIDER_RECHECK;
         try {
-          // Serialize refresh under a database row lock across all API processes.
-          // Refresh checks the provider session and ban status, not just JWT expiry.
-          const refreshed = await provider.refresh(
-            session.provider.refresh_token,
-          );
-          if (refreshed.user.id !== session.provider.user.id)
-            throw new UnauthorizedException();
-          session.provider = refreshed;
-          // Account/recovery probes verify liveness without extending inactivity.
-          // Future protected business operations must explicitly record activity.
-          await tx.put(this.record(id, session, session.until));
+          if (!recent) {
+            // Serialize refresh under a database row lock across all API processes.
+            // Refresh checks the provider session and ban status, not just JWT expiry.
+            const refreshed = await provider.refresh(
+              session.provider.refresh_token,
+            );
+            if (refreshed.user.id !== session.provider.user.id)
+              throw new UnauthorizedException();
+            session.provider = refreshed;
+            session.refreshedAt = Date.now();
+            // Account/recovery probes verify liveness without extending inactivity.
+            // Future protected business operations must explicitly record activity.
+            await tx.put(this.record(id, session, session.until));
+          }
           return { value: await work(session, tx, record.idHash) };
         } catch (error) {
+          // A provider 429 refused the refresh before rotating the token; keep
+          // the session and let the client retry later.
+          if (error instanceof ProviderUnavailableResponse)
+            return { error: new ServiceUnavailableException() };
           // A timeout could have rotated the refresh token. Require a fresh login
           // rather than reusing an uncertain token after an interrupted operation.
           await tx.remove(record.idHash);
@@ -395,8 +418,13 @@ export class AuthService implements OnModuleDestroy {
   principal(id: string | undefined, activity = false) {
     return this.session(id, 'account', async (session, tx) => {
       if (activity) {
-        session.idleUntil = Math.min(session.until, Date.now() + IDLE);
-        await tx.put(this.record(id!, session, session.until));
+        // Extend inactivity at most once a minute: idle expiry may fire up to
+        // 60 s early, but most requests skip a session write.
+        const idleUntil = Math.min(session.until, Date.now() + IDLE);
+        if (idleUntil - session.idleUntil >= ACTIVITY_WRITE) {
+          session.idleUntil = idleUntil;
+          await tx.put(this.record(id!, session, session.until));
+        }
       }
       return {
         issuer: this.config!.providerUrl,

@@ -9,6 +9,10 @@ export type ProviderSession = {
   refresh_token: string;
   user: { id: string; email: string; email_confirmed_at: string };
 };
+// A provider rate-limit refusal (429): the request was rejected before any
+// token rotation, so callers may keep the local session. Gateway or server
+// errors (5xx) stay ambiguous: the refresh may have committed upstream.
+export class ProviderUnavailableResponse extends ServiceUnavailableException {}
 export abstract class AuthProvider {
   abstract login(email: string, password: string): Promise<ProviderSession>;
   abstract refresh(token: string): Promise<ProviderSession>;
@@ -55,13 +59,17 @@ export class SupabaseProvider extends AuthProvider {
           ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         },
       );
-      if (response.status === 429 || response.status >= 500)
-        throw new ServiceUnavailableException();
+      if (response.status === 429) throw new ProviderUnavailableResponse();
+      if (response.status >= 500) throw new ServiceUnavailableException();
       if (!response.ok) throw new UnauthorizedException();
       if (response.status === 204) return null;
       return await response.json();
     } catch (error) {
-      if (error instanceof UnauthorizedException) throw error;
+      if (
+        error instanceof UnauthorizedException ||
+        error instanceof ProviderUnavailableResponse
+      )
+        throw error;
       throw new ServiceUnavailableException();
     }
   }

@@ -62,11 +62,15 @@ export class PermissionService {
   async snapshot(
     principal: Principal,
     patientId: string,
+    documentId?: string,
   ): Promise<AccessSnapshot> {
     if (!isUuid(patientId)) throw new NotFoundException();
     let snapshot: AccessSnapshot;
     try {
-      snapshot = await this.store.load(principal, patientId);
+      snapshot =
+        documentId === undefined
+          ? await this.store.load(principal, patientId)
+          : await this.store.load(principal, patientId, documentId);
     } catch {
       throw new ServiceUnavailableException();
     }
@@ -134,12 +138,22 @@ export class PermissionService {
       (includeTrashed && action !== 'edit')
     )
       throw new NotFoundException();
-    const snapshot = await this.snapshot(principal, patientId);
+    // A valid document target is read inside the same snapshot transaction.
+    const snapshot = await this.snapshot(
+      principal,
+      patientId,
+      target.kind === 'document' && isUuid(target.documentId)
+        ? target.documentId
+        : undefined,
+    );
     let resource: DocumentAuthority | undefined;
     try {
       if (target.kind === 'document') {
         if (!isUuid(target.documentId)) throw new NotFoundException();
-        resource = (await this.store.document(target.documentId)) ?? undefined;
+        resource =
+          (snapshot.document !== undefined
+            ? snapshot.document
+            : await this.store.document(target.documentId)) ?? undefined;
         if (!resource || resource.patientId !== patientId)
           throw new NotFoundException();
       } else if (target.kind === 'category') {

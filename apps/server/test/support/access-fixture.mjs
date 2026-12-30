@@ -115,13 +115,18 @@ export class MemoryAccess extends AccessStore {
     this.grants.push(grant);
     return grant;
   }
-  async load(principal, patientId) {
+  async load(principal, patientId, documentId) {
     this.check('load', principal, patientId);
+    // Mirrors PrismaAccessStore: a requested document is read in the snapshot.
+    if (documentId !== undefined) this.check('document', documentId);
     return globalThis.structuredClone({
       accountId: this.accounts.get(key(principal)) ?? null,
       patient: this.people.get(patientId) ?? null,
       grants: this.grants,
       now: this.now,
+      ...(documentId === undefined
+        ? {}
+        : { document: this.documents.get(documentId) ?? null }),
     });
   }
   async list(principal) {

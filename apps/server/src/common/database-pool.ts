@@ -37,6 +37,13 @@ export function createSharedPrismaClient(
       options: '-c timezone=UTC',
       max: poolMax[tier],
       connectionTimeoutMillis: 5000,
+      // Each new connection costs a TCP + TLS + SCRAM handshake to the remote
+      // pooler (~0.5 s measured). Keep idle clients for a minute instead of pg's
+      // 10 s default; the 11-connection budget already fits the 15 pooler slots.
+      idleTimeoutMillis: 60_000,
+      keepAlive: true,
+      // pg's default 0 means the OS default (~2 h): probe well inside the idle window.
+      keepAliveInitialDelayMillis: 10_000,
     });
     pool.setMaxListeners(64);
     // Unhandled idle-client errors would crash the process.
