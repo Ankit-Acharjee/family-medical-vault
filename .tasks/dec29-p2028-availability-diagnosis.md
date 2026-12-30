@@ -49,3 +49,17 @@ Overall confidence is medium. The code facts are verified. Pooler-side behaviour
 - Are the failing acquisitions cold (first use after idle, or a fresh process) or warm?
 - Was another API process, watch restart or script connected as `fmv_app` during the failing runs?
 - Does the person pool's missing timezone option matter? It has no bearing on timing, but it is inconsistent with the other pools.
+
+## Read-only hosted checks: results (30 Dec 2026, user-approved)
+Scope: approved checks 3–5, using only the restricted `fmv_app` session-pooler URL. No migration-owner credential was used. Only metadata was printed: timings, counts and settings. No writes, config changes or deploys. The probe script was kept outside the repo.
+
+- **Connection setup.** The supabase-pooler host on port 5432 runs in session mode with `sslmode=verify-full`.
+- **Check 5 (cold-connect latency).**
+  - Raw TCP+SSLRequest+TLS: p50 275 ms, max 937 ms (15 warm). After 12 s idle: max 289 ms (6 samples).
+  - Authenticated `pg` connect: warm p50 562 ms, max 648 ms (8 samples). After 12 s idle: p50 539 ms, max 660 ms (6 samples).
+  - No sample was near 5 s and none failed.
+  - Result: cold connects in isolation are about 0.5–0.7 s. This weakens mechanism 1, where a single slow cold connect explains the 5 s timeout. It does not rule out an occasional tail: there were only 14 samples, all at a quiet time.
+- **Check 3 (session metadata).** `max_connections` = 60, which matches a small Supabase compute size. `fmv_app` has no role connection limit. At idle the database had 1 client backend: the probe's own session, through Supavisor.
+- **Check 4 (local processes).** No server, Prisma Studio or live-e2e processes were running at check time. The earlier failures happened during live journeys, where a local API (and watch restarts) shared the same pooler URL.
+- **Assessment.** Raw connect latency is not the bottleneck when the system is quiet. The leading explanation is now mechanism 2 plus 3: per-process pools of up to 42 connections, plus a second process, against the session pooler's pool size. Session mode holds one server connection per open client, so a burst queues for pooler slots and exceeds the 5 s budget. Still unknown: the Supavisor pool size and max clients (check 1) and the pooler logs at the failure times (check 2). Both need the Supabase dashboard.
+- **Not run (needs separate approval).** A small concurrency probe: open N parallel `fmv_app` connections (e.g. 5/10/15/20) and record when acquisition starts to queue or fail. It loads the shared hosted pooler briefly, which is beyond read-only observation.
