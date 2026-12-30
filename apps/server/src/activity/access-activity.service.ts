@@ -4,7 +4,6 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import type { OnModuleDestroy } from '@nestjs/common';
-import { PrismaPg } from '@prisma/adapter-pg';
 import {
   isAccessActivity,
   isActivityCursor,
@@ -12,6 +11,10 @@ import {
 } from '@fmv/contracts';
 import type { AccessActivityEvent, SecurityChangeEvent } from '@fmv/contracts';
 import { PrismaClient } from '../generated/prisma/client.js';
+import {
+  createSharedPrismaClient,
+  disconnectSharedPrismaClient,
+} from '../common/database-pool.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { Principal } from '../identity/person.store.js';
 import { isUuid } from '../access/permission.service.js';
@@ -52,20 +55,10 @@ export function decodeActivityCursor(
 export class AccessActivityService implements OnModuleDestroy {
   private readonly db: PrismaClient | null;
   constructor(url: string | null) {
-    this.db = url
-      ? new PrismaClient({
-          adapter: new PrismaPg({
-            connectionString: url,
-            options: '-c timezone=UTC',
-            max: 2,
-            connectionTimeoutMillis: 5000,
-          }),
-          log: [],
-        })
-      : null;
+    this.db = url ? createSharedPrismaClient(url, 'primary') : null;
   }
   async onModuleDestroy() {
-    await this.db?.$disconnect();
+    await disconnectSharedPrismaClient(this.db);
   }
   private async owner(
     db: Prisma.TransactionClient,

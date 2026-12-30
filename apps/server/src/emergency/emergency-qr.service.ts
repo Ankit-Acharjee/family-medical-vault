@@ -6,8 +6,11 @@ import {
 } from '@nestjs/common';
 import type { OnModuleDestroy } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma/client.js';
+import {
+  createSharedPrismaClient,
+  disconnectSharedPrismaClient,
+} from '../common/database-pool.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import {
   isEmergencyQrPreviewInput,
@@ -65,20 +68,10 @@ const summary = (row: Row, now: Date): EmergencyQrSummary => ({
 export class EmergencyQrService implements OnModuleDestroy {
   private readonly db: PrismaClient | null;
   constructor(url: string | null) {
-    this.db = url
-      ? new PrismaClient({
-          adapter: new PrismaPg({
-            connectionString: url,
-            options: '-c timezone=UTC',
-            max: 2,
-            connectionTimeoutMillis: 5000,
-          }),
-          log: [],
-        })
-      : null;
+    this.db = url ? createSharedPrismaClient(url, 'primary') : null;
   }
   async onModuleDestroy() {
-    await this.db?.$disconnect();
+    await disconnectSharedPrismaClient(this.db);
   }
   private async tx<T>(p: string, work: (db: Tx) => Promise<T>) {
     if (!isUuid(p)) throw new NotFoundException();

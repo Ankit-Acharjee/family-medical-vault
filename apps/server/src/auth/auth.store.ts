@@ -1,5 +1,8 @@
-import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma/client.js';
+import {
+  createSharedPrismaClient,
+  disconnectSharedPrismaClient,
+} from '../common/database-pool.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { lockLifecycle, readLifecycle } from './lifecycle.js';
 import type { LifecycleState, LifecycleTransition } from './lifecycle.js';
@@ -46,16 +49,7 @@ export class PrismaAuthStore extends AuthStore {
   private readonly db: PrismaClient;
   constructor(url: string) {
     super();
-    this.db = new PrismaClient({
-      adapter: new PrismaPg({
-        connectionString: url,
-        // Prisma's pg timestamp codec requires UTC on the database session.
-        options: '-c timezone=UTC',
-        max: 4,
-        connectionTimeoutMillis: 5000,
-      }),
-      log: [],
-    });
+    this.db = createSharedPrismaClient(url, 'primary');
   }
   async insert(record: StoredSession) {
     await this.db
@@ -196,6 +190,6 @@ export class PrismaAuthStore extends AuthStore {
       .$executeRaw`DELETE FROM fmv.auth_rate_limits WHERE id IN (SELECT id FROM fmv.auth_rate_limits WHERE expires_at < now() LIMIT 1000)`;
   }
   async close() {
-    await this.db.$disconnect();
+    await disconnectSharedPrismaClient(this.db);
   }
 }

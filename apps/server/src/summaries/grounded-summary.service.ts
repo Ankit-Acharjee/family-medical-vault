@@ -8,7 +8,6 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import type { OnModuleDestroy } from '@nestjs/common';
-import { PrismaPg } from '@prisma/adapter-pg';
 import {
   isGroundedSummaryRequest,
   projectGroundedSummary,
@@ -17,6 +16,10 @@ import {
 } from '@fmv/contracts';
 import type { GroundedSummary, GroundedSummaryRequest } from '@fmv/contracts';
 import { PrismaClient } from '../generated/prisma/client.js';
+import {
+  createSharedPrismaClient,
+  disconnectSharedPrismaClient,
+} from '../common/database-pool.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { Principal } from '../identity/person.store.js';
 import { PermissionService, isUuid } from '../access/permission.service.js';
@@ -56,20 +59,10 @@ export class GroundedSummaryService implements OnModuleDestroy {
     private readonly medications: MedicationReconciliationService,
     private readonly archive: typeof summaryArchive = summaryArchive,
   ) {
-    this.db = url
-      ? new PrismaClient({
-          adapter: new PrismaPg({
-            connectionString: url,
-            options: '-c timezone=UTC',
-            max: 3,
-            connectionTimeoutMillis: 5000,
-          }),
-          log: [],
-        })
-      : null;
+    this.db = url ? createSharedPrismaClient(url, 'primary') : null;
   }
   async onModuleDestroy() {
-    await this.db?.$disconnect();
+    await disconnectSharedPrismaClient(this.db);
   }
   private async authorize(
     db: Tx,

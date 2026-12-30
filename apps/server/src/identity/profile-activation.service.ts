@@ -6,12 +6,15 @@ import {
 } from '@nestjs/common';
 import type { OnModuleDestroy } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { PrismaPg } from '@prisma/adapter-pg';
 import {
   isIssueProfileActivation,
   isApproveProfileActivation,
 } from '@fmv/contracts';
 import { PrismaClient } from '../generated/prisma/client.js';
+import {
+  createSharedPrismaClient,
+  disconnectSharedPrismaClient,
+} from '../common/database-pool.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { opaque, digest, validOpaque } from '../auth/auth.crypto.js';
 import { assertActivePrincipal } from '../auth/lifecycle.js';
@@ -53,20 +56,10 @@ const view = (r: Row, now: Date) => ({
 export class ProfileActivationService implements OnModuleDestroy {
   private readonly db: PrismaClient | null;
   constructor(url: string | null) {
-    this.db = url
-      ? new PrismaClient({
-          adapter: new PrismaPg({
-            connectionString: url,
-            options: '-c timezone=UTC',
-            max: 2,
-            connectionTimeoutMillis: 5000,
-          }),
-          log: [],
-        })
-      : null;
+    this.db = url ? createSharedPrismaClient(url, 'primary') : null;
   }
   async onModuleDestroy() {
-    await this.db?.$disconnect();
+    await disconnectSharedPrismaClient(this.db);
   }
   private async tx<T>(work: (db: Tx) => Promise<T>) {
     if (!this.db) throw new ServiceUnavailableException();

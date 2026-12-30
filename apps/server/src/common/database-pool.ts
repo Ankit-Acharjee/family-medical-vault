@@ -1,0 +1,82 @@
+import { PrismaPg } from '@prisma/adapter-pg';
+import pg from 'pg';
+import { PrismaClient } from '../generated/prisma/client.js';
+
+// Only documents work waits on access/manifests, which wait on nothing: no deadlock.
+export type PoolTier = 'primary' | 'documents' | 'access' | 'manifests';
+
+export const poolMax: Readonly<Record<PoolTier, number>> = {
+  primary: 4,
+  documents: 3,
+  access: 3,
+  manifests: 1,
+};
+
+interface SharedPool {
+  pool: pg.Pool;
+  clients: number;
+}
+
+const pools = new Map<string, SharedPool>();
+const owners = new WeakMap<PrismaClient, string>();
+
+function poolKey(url: string, tier: PoolTier) {
+  return `${tier}\u0000${url}`;
+}
+
+export function createSharedPrismaClient(
+  url: string,
+  tier: PoolTier,
+): PrismaClient {
+  const key = poolKey(url, tier);
+  let shared = pools.get(key);
+  if (!shared) {
+    const pool = new pg.Pool({
+      connectionString: url,
+      // Prisma's pg timestamp codec requires UTC on the database session.
+      options: '-c timezone=UTC',
+      max: poolMax[tier],
+      connectionTimeoutMillis: 5000,
+    });
+    pool.setMaxListeners(64);
+    // Unhandled idle-client errors would crash the process.
+    pool.on('error', () => undefined);
+    shared = { pool, clients: 0 };
+    pools.set(key, shared);
+  }
+  shared.clients += 1;
+  const client = new PrismaClient({
+    adapter: new PrismaPg(shared.pool),
+    log: [],
+  });
+  owners.set(client, key);
+  return client;
+}
+
+export async function disconnectSharedPrismaClient(
+  client: PrismaClient | null | undefined,
+): Promise<void> {
+  if (!client) return;
+  const key = owners.get(client);
+  owners.delete(client);
+  try {
+    await client.$disconnect();
+  } finally {
+    const shared = key ? pools.get(key) : undefined;
+    if (shared && --shared.clients === 0) {
+      pools.delete(key!);
+      await shared.pool.end();
+    }
+  }
+}
+
+export function sharedPoolStats() {
+  return [...pools.entries()].map(([key, { pool, clients }]) => ({
+    tier: key.slice(0, key.indexOf('\u0000')) as PoolTier,
+    clients,
+    max: pool.options.max,
+    total: pool.totalCount,
+    idle: pool.idleCount,
+    waiting: pool.waitingCount,
+  }));
+}

@@ -6,7 +6,6 @@ import {
 } from '@nestjs/common';
 import type { OnModuleDestroy } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { PrismaPg } from '@prisma/adapter-pg';
 import {
   isCreateManagedProfile,
   isManagedProfileMatchInput,
@@ -15,6 +14,10 @@ import {
 } from '@fmv/contracts';
 import type { ManagedProfileMatches } from '@fmv/contracts';
 import type { Prisma } from '../generated/prisma/client.js';
+import {
+  createSharedPrismaClient,
+  disconnectSharedPrismaClient,
+} from '../common/database-pool.js';
 import { PrismaClient } from '../generated/prisma/client.js';
 import { digest } from '../auth/auth.crypto.js';
 import type { Principal } from './person.store.js';
@@ -27,20 +30,10 @@ import { PermissionService } from '../access/permission.service.js';
 export class ManagedProfilesService implements OnModuleDestroy {
   private readonly db: PrismaClient | null;
   constructor(url: string | null) {
-    this.db = url
-      ? new PrismaClient({
-          adapter: new PrismaPg({
-            connectionString: url,
-            options: '-c timezone=UTC',
-            max: 2,
-            connectionTimeoutMillis: 5000,
-          }),
-          log: [],
-        })
-      : null;
+    this.db = url ? createSharedPrismaClient(url, 'primary') : null;
   }
   async onModuleDestroy() {
-    await this.db?.$disconnect();
+    await disconnectSharedPrismaClient(this.db);
   }
   private async matchSnapshot(
     db: Prisma.TransactionClient,

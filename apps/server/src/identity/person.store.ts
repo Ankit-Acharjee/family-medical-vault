@@ -1,8 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { OnModuleDestroy } from '@nestjs/common';
-import { PrismaPg } from '@prisma/adapter-pg';
 import type { OwnPerson } from '@fmv/contracts';
 import { PrismaClient } from '../generated/prisma/client.js';
+import {
+  createSharedPrismaClient,
+  disconnectSharedPrismaClient,
+} from '../common/database-pool.js';
 import { assertActivePrincipal } from '../auth/lifecycle.js';
 
 export type Principal = {
@@ -22,14 +25,7 @@ export class PrismaPersonStore extends PersonStore implements OnModuleDestroy {
   private readonly db: PrismaClient;
   constructor(url: string) {
     super();
-    this.db = new PrismaClient({
-      adapter: new PrismaPg({
-        connectionString: url,
-        max: 2,
-        connectionTimeoutMillis: 5000,
-      }),
-      log: [],
-    });
+    this.db = createSharedPrismaClient(url, 'primary');
   }
   async find(principal: Principal) {
     const { issuer, subject } = principal;
@@ -75,6 +71,6 @@ export class PrismaPersonStore extends PersonStore implements OnModuleDestroy {
     );
   }
   async onModuleDestroy() {
-    await this.db.$disconnect();
+    await disconnectSharedPrismaClient(this.db);
   }
 }

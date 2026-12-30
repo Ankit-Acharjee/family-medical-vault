@@ -4,6 +4,7 @@ import { verifyAccountLifecycle } from './support/account-lifecycle.mjs';
 import { verifyCaregiverDescendants } from '../support/caregiver-descendants-database.mjs';
 import { verifyLedgerStaging } from '../support/ledger-staging-database.mjs';
 import { verifyAccessActivity } from '../support/access-activity-database.mjs';
+import { verifySharedPools } from '../support/shared-pool-database.mjs';
 import { verifyProfileActivation } from '../support/profile-activation-database.mjs';
 import { verifyManagedProfiles } from '../support/managed-profiles-database.mjs';
 import { verifyEmergencyProfile } from '../support/emergency-profile-database.mjs';
@@ -3827,6 +3828,11 @@ test('disposable PostgreSQL migration and runtime security lifecycle', async (t)
     await stage(
       'ordinary access activity is owner-only, bounded, retained and accurately attributed',
       () => verifyAccessActivity(runtimeUrl, owner),
+    );
+
+    await stage(
+      'shared pools keep nested document work within the per-process connection budget',
+      () => verifySharedPools(runtimeUrl, owner),
     );
 
     await stage(

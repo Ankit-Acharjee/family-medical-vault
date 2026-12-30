@@ -78,3 +78,19 @@ Scope: approved checks 3–5, using only the restricted `fmv_app` session-pooler
   - (b) Set a short `idleTimeoutMillis` (e.g. 1–2 s) so idle clients release slots sooner. This is a mitigation only.
   - (c) Move the app to the transaction-mode pooler (6543). This frees slots between transactions but needs Prisma/pg compatibility checks (prepared statements, session settings such as timezone).
   - (d) Raise the pooler pool size. Nano `max_connections` is 60 and Supabase services need their own share, so the headroom is limited. A dashboard change is a hosted write and needs approval.
+
+### Fix A implemented (30 Dec 2026, user-approved)
+- Every PrismaClient now comes from `apps/server/src/common/database-pool.ts`. That module keeps process-wide, reference-counted pg pools by tier:
+  - primary 4
+  - documents 3
+  - access 3
+  - manifests 1
+  - **Total: 11 connections per process.** Before: 17 pools, up to 42 connections.
+- **Deadlock rule.** Only document transactions wait on access (permission checks) or manifests, and those two tiers wait on nothing. Every other service authorizes on its own transaction (`TransactionAccessStore`).
+- **Long document holds stay confined.** Document reads and uploads hold a connection across R2 IO of up to about 8 s. Their tier keeps that from starving auth or other requests, which the independent review flagged.
+- **Unchanged:** `connectionTimeoutMillis` 5000, transaction `maxWait`/`timeout`, and the UTC session timezone (now also on the person store, which lacked it).
+- **Verified:**
+  - Server unit tests: 444/444.
+  - Disposable native Postgres integration: 34/34, including a new shared-pool stage. It checks real store wiring, runs 18 nested document transactions alongside other requests, and bounds per-tier totals and DB sessions.
+  - Mutation checks: collapsing tiers fails the existing intake stage (nested starvation). Wiring the access store to primary fails the existing access-acquisition stage.
+- **Still open:** hosted confirmation needs a live E2E run, which requires separate approval. The second-process case (live-e2e API plus dev server sharing the 15 slots) is now 2 × 11 = 22 in the worst case, versus 84 before. Saturation needs both processes fully busy.

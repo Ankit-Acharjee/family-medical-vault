@@ -1,8 +1,11 @@
 import { NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import type { OnModuleDestroy } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma/client.js';
+import {
+  createSharedPrismaClient,
+  disconnectSharedPrismaClient,
+} from '../common/database-pool.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { Principal } from '../identity/person.store.js';
 import type {
@@ -54,17 +57,7 @@ async function event(
 export class CaregiverService implements OnModuleDestroy {
   private readonly db: PrismaClient | null;
   constructor(url: string | null) {
-    this.db = url
-      ? new PrismaClient({
-          adapter: new PrismaPg({
-            connectionString: url,
-            options: '-c timezone=UTC',
-            max: 3,
-            connectionTimeoutMillis: 5000,
-          }),
-          log: [],
-        })
-      : null;
+    this.db = url ? createSharedPrismaClient(url, 'primary') : null;
   }
   private async tx<T>(work: (db: Tx) => Promise<T>) {
     if (!this.db) throw new ServiceUnavailableException();
@@ -438,6 +431,6 @@ export class CaregiverService implements OnModuleDestroy {
     });
   }
   async onModuleDestroy() {
-    await this.db?.$disconnect();
+    await disconnectSharedPrismaClient(this.db);
   }
 }

@@ -45,10 +45,13 @@ import {
 } from './clinical-review.store.js';
 import type { ClinicalAuthorization } from './clinical-review.store.js';
 import type { OnModuleDestroy } from '@nestjs/common';
-import { PrismaPg } from '@prisma/adapter-pg';
 import { randomUUID } from 'node:crypto';
 import { createObjectKey } from './object-key.js';
 import { PrismaClient } from '../generated/prisma/client.js';
+import {
+  createSharedPrismaClient,
+  disconnectSharedPrismaClient,
+} from '../common/database-pool.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type {
   DocumentCategory,
@@ -252,26 +255,9 @@ export class PrismaDocumentStore
   private readonly manifests: PrismaClient;
   constructor(url: string) {
     super();
-    this.db = new PrismaClient({
-      adapter: new PrismaPg({
-        connectionString: url,
-        options: '-c timezone=UTC',
-        max: 3,
-        connectionTimeoutMillis: 5000,
-      }),
-      log: [],
-    });
-    // Durable reservation/retirement cannot share a connection held by the
-    // upload transaction. A dedicated small pool prevents nested starvation.
-    this.manifests = new PrismaClient({
-      adapter: new PrismaPg({
-        connectionString: url,
-        options: '-c timezone=UTC',
-        max: 1,
-        connectionTimeoutMillis: 5000,
-      }),
-      log: [],
-    });
+    this.db = createSharedPrismaClient(url, 'documents');
+    // Reservation/retirement runs while the upload transaction holds its connection.
+    this.manifests = createSharedPrismaClient(url, 'manifests');
   }
   readRelatedDocuments(
     p: string,
@@ -580,6 +566,9 @@ export class PrismaDocumentStore
       .$executeRaw`INSERT INTO fmv.document_events(id,patient_id,document_id,actor_account_id,kind) VALUES (${randomUUID()}::uuid,${patientId}::uuid,${documentId}::uuid,${accountId}::uuid,${kind})`;
   }
   async onModuleDestroy() {
-    await Promise.all([this.db.$disconnect(), this.manifests.$disconnect()]);
+    await Promise.all([
+      disconnectSharedPrismaClient(this.db),
+      disconnectSharedPrismaClient(this.manifests),
+    ]);
   }
 }

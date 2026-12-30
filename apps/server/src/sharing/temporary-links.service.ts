@@ -9,7 +9,6 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import type { OnModuleDestroy } from '@nestjs/common';
-import { PrismaPg } from '@prisma/adapter-pg';
 import {
   isCreateTemporaryLink,
   isOriginalExportSelection,
@@ -17,6 +16,10 @@ import {
 } from '@fmv/contracts';
 import type { TemporaryLinkSummary } from '@fmv/contracts';
 import { PrismaClient } from '../generated/prisma/client.js';
+import {
+  createSharedPrismaClient,
+  disconnectSharedPrismaClient,
+} from '../common/database-pool.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { opaque, digest, validOpaque } from '../auth/auth.crypto.js';
 import { PermissionService, isUuid } from '../access/permission.service.js';
@@ -68,20 +71,10 @@ export class TemporaryLinksService implements OnModuleDestroy {
     url: string | null,
     private readonly objects: ObjectStore = new UnavailableObjectStore(),
   ) {
-    this.db = url
-      ? new PrismaClient({
-          adapter: new PrismaPg({
-            connectionString: url,
-            options: '-c timezone=UTC',
-            max: 2,
-            connectionTimeoutMillis: 5000,
-          }),
-          log: [],
-        })
-      : null;
+    this.db = url ? createSharedPrismaClient(url, 'primary') : null;
   }
   async onModuleDestroy() {
-    await this.db?.$disconnect();
+    await disconnectSharedPrismaClient(this.db);
   }
   private async transaction<T>(
     p: string,

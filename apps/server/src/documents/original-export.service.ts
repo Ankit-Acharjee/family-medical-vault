@@ -8,7 +8,6 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import type { OnModuleDestroy } from '@nestjs/common';
-import { PrismaPg } from '@prisma/adapter-pg';
 import {
   isOriginalExportSelection,
   isOriginalExportRequest,
@@ -18,6 +17,10 @@ import {
 } from '@fmv/contracts';
 import type { OriginalExportPreview } from '@fmv/contracts';
 import { PrismaClient } from '../generated/prisma/client.js';
+import {
+  createSharedPrismaClient,
+  disconnectSharedPrismaClient,
+} from '../common/database-pool.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PermissionService, isUuid } from '../access/permission.service.js';
 import {
@@ -81,20 +84,10 @@ export class OriginalExportService implements OnModuleDestroy {
     private readonly documents: DocumentsService,
     private readonly archive: typeof originalArchive = originalArchive,
   ) {
-    this.db = url
-      ? new PrismaClient({
-          adapter: new PrismaPg({
-            connectionString: url,
-            options: '-c timezone=UTC',
-            max: 2,
-            connectionTimeoutMillis: 5000,
-          }),
-          log: [],
-        })
-      : null;
+    this.db = url ? createSharedPrismaClient(url, 'primary') : null;
   }
   async onModuleDestroy() {
-    await this.db?.$disconnect();
+    await disconnectSharedPrismaClient(this.db);
   }
   private snapshot(
     db: Prisma.TransactionClient,

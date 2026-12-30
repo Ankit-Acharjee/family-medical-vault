@@ -1,5 +1,4 @@
 import type { OnModuleDestroy } from '@nestjs/common';
-import { PrismaPg } from '@prisma/adapter-pg';
 import { permissionActions } from '@fmv/contracts';
 import type {
   PatientSummary,
@@ -7,6 +6,10 @@ import type {
   PermissionScope,
 } from '@fmv/contracts';
 import { PrismaClient } from '../generated/prisma/client.js';
+import {
+  createSharedPrismaClient,
+  disconnectSharedPrismaClient,
+} from '../common/database-pool.js';
 import type { Principal } from '../identity/person.store.js';
 import { assertActivePrincipal } from '../auth/lifecycle.js';
 
@@ -73,15 +76,7 @@ export class PrismaAccessStore extends AccessStore implements OnModuleDestroy {
   private readonly db: PrismaClient;
   constructor(url: string) {
     super();
-    this.db = new PrismaClient({
-      adapter: new PrismaPg({
-        connectionString: url,
-        options: '-c timezone=UTC',
-        max: 3,
-        connectionTimeoutMillis: 5000,
-      }),
-      log: [],
-    });
+    this.db = createSharedPrismaClient(url, 'access');
   }
   async load(principal: Principal, patientId: string): Promise<AccessSnapshot> {
     return this.db.$transaction(
@@ -175,6 +170,6 @@ export class PrismaAccessStore extends AccessStore implements OnModuleDestroy {
     return rows.length === 1;
   }
   async onModuleDestroy() {
-    await this.db.$disconnect();
+    await disconnectSharedPrismaClient(this.db);
   }
 }
