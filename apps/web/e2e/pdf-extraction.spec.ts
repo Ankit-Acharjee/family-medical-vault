@@ -1,3 +1,9 @@
+import {
+  actionReturnFocus,
+  clickDocumentAction,
+  expectNoDocumentAction,
+  openDocument,
+} from './support/documents';
 import { mockExtractionContext } from './support/extraction-context';
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
@@ -191,6 +197,7 @@ test('on-demand local extraction preserves page/source context, plain text, and 
     ]),
   );
   expect(api.reads).toHaveLength(0);
+  await openDocument(page, document.title);
   await extract(page).focus();
   await page.keyboard.press('Enter');
   await expect(dialog(page)).toBeVisible();
@@ -221,7 +228,10 @@ test('on-demand local extraction preserves page/source context, plain text, and 
     .getByRole('button', { name: 'Close dialog', exact: true })
     .click();
   await expect(dialog(page)).toHaveCount(0);
-  await expect(extract(page)).toBeFocused();
+  await expect(
+    actionReturnFocus(page, 'Extract text', document.title),
+  ).toBeFocused();
+  await openDocument(page, document.title);
   await expect(
     page.getByRole('button', {
       name: `Preview ${document.title}`,
@@ -238,13 +248,14 @@ for (const [name, source] of [
     page,
   }) => {
     await setup(page, source);
-    await extract(page).click();
+    await clickDocumentAction(page, 'Extract text', document.title);
     await expect(dialog(page)).toContainText(
       /no.*text|unavailable|could not|unable|unsupported/i,
     );
     await dialog(page)
       .getByRole('button', { name: 'Close dialog', exact: true })
       .click();
+    await openDocument(page, document.title);
     await expect(
       page.getByRole('button', {
         name: `Preview ${document.title}`,
@@ -262,20 +273,21 @@ for (const [name, source] of [
 
 test('export-only rows cannot initiate text extraction', async ({ page }) => {
   const api = await setup(page, pdf(['Not readable']), { canView: false });
+  await openDocument(page, document.title);
   await expect(
     page.getByRole('button', {
       name: `Download ${document.title}`,
       exact: true,
     }),
   ).toBeVisible();
-  await expect(extract(page)).toHaveCount(0);
+  await expectNoDocumentAction(page, 'Extract text', document.title);
   expect(api.reads).toEqual([]);
 });
 
 test('current VIEW denial does not publish original text', async ({ page }) => {
   const api = await setup(page);
   api.denySource();
-  await extract(page).click();
+  await clickDocumentAction(page, 'Extract text', document.title);
   await expect(dialog(page)).toHaveCount(0);
   await expect(
     page.getByText(
@@ -292,7 +304,7 @@ test('closing pending extraction cancels and ignores a late original response', 
 }) => {
   const api = await setup(page);
   api.hold();
-  await extract(page).click();
+  await clickDocumentAction(page, 'Extract text', document.title);
   await expect.poll(() => api.reads.length).toBeGreaterThanOrEqual(1);
   await dialog(page)
     .getByRole('button', { name: 'Close dialog', exact: true })
@@ -302,19 +314,21 @@ test('closing pending extraction cancels and ignores a late original response', 
   await expect(
     page.getByText('Synthetic first page', { exact: true }),
   ).toHaveCount(0);
-  await expect(extract(page)).toBeFocused();
+  await expect(
+    actionReturnFocus(page, 'Extract text', document.title),
+  ).toBeFocused();
 });
 
 test('revoked VIEW on revalidation clears extracted text and prevents reopening', async ({
   page,
 }) => {
   const api = await setup(page);
-  await extract(page).click();
+  await clickDocumentAction(page, 'Extract text', document.title);
   await expect(dialog(page)).toContainText('Synthetic first page');
   api.revoke();
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(dialog(page)).toHaveCount(0);
-  await expect(extract(page)).toHaveCount(0);
+  await expectNoDocumentAction(page, 'Extract text', document.title);
   await expect(
     page.getByText('Synthetic first page', { exact: true }),
   ).toHaveCount(0);
@@ -333,7 +347,7 @@ for (const theme of ['light', 'dark']) {
       theme,
     );
     await setup(page);
-    await extract(page).click();
+    await clickDocumentAction(page, 'Extract text', document.title);
     await expect(dialog(page)).toContainText('Synthetic first page');
     expect(
       await page.evaluate(
@@ -363,13 +377,14 @@ test('image originals retain native actions without a PDF text action', async ({
   const api = await setup(page, Buffer.from('synthetic image'), {
     mimeType: 'image/png',
   });
+  await openDocument(page, document.title);
   await expect(
     page.getByRole('button', {
       name: `Preview ${document.title}`,
       exact: true,
     }),
   ).toBeVisible();
-  await expect(extract(page)).toHaveCount(0);
+  await expectNoDocumentAction(page, 'Extract text', document.title);
   expect(api.reads).toEqual([]);
 });
 
@@ -380,7 +395,7 @@ test('page limit is explicit and never claims a 51-page document is complete', a
     page,
     pdf(Array.from({ length: 51 }, (_, i) => `Synthetic page ${i + 1}`)),
   );
-  await extract(page).click();
+  await clickDocumentAction(page, 'Extract text', document.title);
   await expect(dialog(page)).toContainText(/partial|50.page|50 page|limit/i);
   await expect(dialog(page)).not.toContainText('Synthetic page 51');
 });
@@ -390,7 +405,7 @@ test('patient removal during pending extraction prevents late result publication
 }) => {
   const api = await setup(page);
   api.hold();
-  await extract(page).click();
+  await clickDocumentAction(page, 'Extract text', document.title);
   await expect.poll(() => api.reads.length).toBeGreaterThanOrEqual(1);
   api.removePatient();
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
@@ -399,14 +414,14 @@ test('patient removal during pending extraction prevents late result publication
   await expect(
     page.getByText('Synthetic first page', { exact: true }),
   ).toHaveCount(0);
-  await expect(extract(page)).toHaveCount(0);
+  await expectNoDocumentAction(page, 'Extract text', document.title);
 });
 
 test('password-protected PDF stops at the password gate without soliciting a password', async ({
   page,
 }) => {
   await setup(page, pdf(['Synthetic protected source'], true));
-  await extract(page).click();
+  await clickDocumentAction(page, 'Extract text', document.title);
   await expect(dialog(page)).toContainText(/encrypted|password/i);
   await expect(dialog(page).locator('input[type="password"]')).toHaveCount(0);
   await expect(dialog(page)).not.toContainText('Synthetic protected source');
@@ -417,7 +432,7 @@ test('transient source failure retries explicitly without changing original acti
 }) => {
   const api = await setup(page);
   api.sourceStatus(503);
-  await extract(page).click();
+  await clickDocumentAction(page, 'Extract text', document.title);
   await expect(dialog(page)).toContainText(/failed/i);
   api.sourceStatus(200);
   await dialog(page)
@@ -432,7 +447,7 @@ test('metadata byte limit refuses extraction without fetching an oversized origi
   const api = await setup(page, pdf(['Oversized source']), {
     bytes: 10 * 1024 * 1024 + 1,
   });
-  await extract(page).click();
+  await clickDocumentAction(page, 'Extract text', document.title);
   await expect(dialog(page)).toContainText(/size limit/i);
   expect(api.reads).toEqual([]);
 });
@@ -441,7 +456,7 @@ test('actual byte limit also rejects an original with misleading size metadata',
   page,
 }) => {
   await setup(page, Buffer.alloc(10 * 1024 * 1024 + 1, 32), { bytes: 100 });
-  await extract(page).click();
+  await clickDocumentAction(page, 'Extract text', document.title);
   await expect(dialog(page)).toContainText(/size limit/i);
 });
 
@@ -451,7 +466,7 @@ test('processing deadline exposes retry and cannot publish a late source', async
   const api = await setup(page);
   await page.clock.install();
   api.hold();
-  await extract(page).click();
+  await clickDocumentAction(page, 'Extract text', document.title);
   await expect.poll(() => api.reads.length).toBeGreaterThanOrEqual(1);
   await page.clock.fastForward(20_001);
   await expect(dialog(page)).toContainText(/timed out/i);
@@ -480,7 +495,7 @@ test('stalled lazy parser import times out and ignores its late module response'
     },
   );
   await page.clock.install();
-  await extract(page).click();
+  await clickDocumentAction(page, 'Extract text', document.title);
   await expect.poll(() => moduleRequests).toBeGreaterThanOrEqual(1);
   await page.clock.fastForward(20_001);
   await expect(dialog(page)).toContainText(/timed out/i);
@@ -493,7 +508,7 @@ test('closing while patient access revalidates restores focus after the list is 
   page,
 }) => {
   const api = await setup(page);
-  await extract(page).click();
+  await clickDocumentAction(page, 'Extract text', document.title);
   await expect(dialog(page)).toContainText('Synthetic first page');
   api.holdPatients();
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
@@ -502,8 +517,11 @@ test('closing while patient access revalidates restores focus after the list is 
     .getByRole('button', { name: 'Close dialog', exact: true })
     .click();
   api.releasePatients();
+  await expect(
+    actionReturnFocus(page, 'Extract text', document.title),
+  ).toBeFocused();
+  await openDocument(page, document.title);
   await expect(extract(page)).toBeEnabled();
-  await expect(extract(page)).toBeFocused();
 });
 
 test('character cap labels partial extraction and bounds rendered source text', async ({
@@ -518,7 +536,7 @@ test('character cap labels partial extraction and bounds rendered source text', 
       0.05,
     ),
   );
-  await extract(page).click();
+  await clickDocumentAction(page, 'Extract text', document.title);
   await expect(dialog(page)).toContainText(/character cap/i, {
     timeout: 25_000,
   });
@@ -550,7 +568,7 @@ for (const action of ['cancel', 'timeout'] as const) {
       await route.continue().catch(() => {});
     });
     if (action === 'timeout') await page.clock.install();
-    await extract(page).click();
+    await clickDocumentAction(page, 'Extract text', document.title);
     await expect.poll(() => workerRequests).toBeGreaterThanOrEqual(1);
     if (action === 'cancel') {
       await dialog(page)
@@ -568,7 +586,7 @@ for (const action of ['cancel', 'timeout'] as const) {
         .getByRole('button', { name: 'Retry extraction', exact: true })
         .click();
     } else {
-      await extract(page).click();
+      await clickDocumentAction(page, 'Extract text', document.title);
     }
     await expect(dialog(page)).toContainText('Synthetic first page');
     expect(errors).toEqual([]);

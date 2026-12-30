@@ -1,3 +1,9 @@
+import {
+  actionReturnFocus,
+  clickDocumentAction,
+  expectNoDocumentAction,
+  openDocument,
+} from './support/documents';
 import { mockExtractionContext } from './support/extraction-context';
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
@@ -126,6 +132,7 @@ async function setup(page: Page, pages = ['Alpha beta ALPHA'], image?: Buffer) {
   await page.goto('/#documents');
   await page.getByRole('button', { name: /Select patient:/ }).click();
   await button(page, `${patient.displayName} (Your profile)`).click();
+  await openDocument(page, title);
   await expect(action(page, Boolean(image))).toBeVisible();
   return {
     requests,
@@ -147,7 +154,7 @@ async function setup(page: Page, pages = ['Alpha beta ALPHA'], image?: Buffer) {
 }
 
 async function open(page: Page) {
-  await action(page).click();
+  await clickDocumentAction(page, 'Extract text', title);
   await expect(find(page)).toBeVisible();
 }
 
@@ -315,7 +322,7 @@ test('closing and reopening extracted text clears the query and active match', a
   await find(page).fill('alpha');
   await button(page, 'Next match').click();
   await button(page, 'Close dialog').click();
-  await expect(action(page)).toBeFocused();
+  await expect(actionReturnFocus(page, 'Extract text', title)).toBeFocused();
   await open(page);
   await expect(find(page)).toHaveValue('');
   await expect(result(page).locator('mark')).toHaveCount(0);
@@ -349,7 +356,7 @@ test('lost VIEW clears a populated Find result before it can be reopened', async
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(result(page)).toHaveCount(0);
   await expect(find(page)).toHaveCount(0);
-  await expect(action(page)).toHaveCount(0);
+  await expectNoDocumentAction(page, 'Extract text', title);
   await expect(page.locator('mark')).toHaveCount(0);
 });
 
@@ -405,7 +412,7 @@ test('real local image OCR shares Find without changing OCR disclosures', async 
     return canvas.toDataURL('image/png').split(',')[1]!;
   });
   await setup(page, [], Buffer.from(encoded, 'base64'));
-  await action(page, true).click();
+  await clickDocumentAction(page, 'Recognize text (OCR)', title);
   await button(page, 'Start OCR').click();
   await expect(find(page)).toBeVisible({ timeout: 65_000 });
   await find(page).fill('vault');

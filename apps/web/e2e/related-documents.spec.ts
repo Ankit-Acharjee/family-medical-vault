@@ -1,3 +1,9 @@
+import {
+  actionReturnFocus,
+  clickDocumentAction,
+  isPhone,
+  openDocument,
+} from './support/documents';
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
@@ -122,12 +128,19 @@ async function setup(page: Page) {
   await page
     .getByRole('button', { name: /Related Patient \(Your profile\)/ })
     .click();
+  await openDocument(page, 'First report.pdf');
   const trigger = page.getByRole('button', {
     name: 'Possible related documents First report.pdf',
   });
   await expect(trigger).toBeVisible();
+  if (isPhone(page)) await page.keyboard.press('Escape');
   return {
-    trigger,
+    trigger: () =>
+      clickDocumentAction(
+        page,
+        'Possible related documents',
+        'First report.pdf',
+      ),
     set: (value: unknown, code = 200) => {
       response = value;
       status = code;
@@ -150,7 +163,7 @@ test('opt-in lookup, evidence, limited disclosure and original navigation', asyn
 }) => {
   const api = await setup(page);
   expect(api.calls()).toBe(0);
-  await api.trigger.click();
+  await api.trigger();
   const dialog = page.getByRole('dialog', {
     name: 'Possible related documents',
   });
@@ -177,19 +190,21 @@ test('empty, insufficient, failure retry, denied and focus restoration', async (
     matches: [],
     limited: false,
   });
-  await api.trigger.click();
+  await api.trigger();
   await expect(page.getByText(/No eligible saved provider/)).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(api.trigger).toBeFocused();
+  await expect(
+    actionReturnFocus(page, 'Possible related documents', 'First report.pdf'),
+  ).toBeFocused();
   api.set({}, 500);
-  await api.trigger.click();
+  await api.trigger();
   await expect(page.getByText(/could not be loaded/)).toBeVisible();
   api.set({ ...result, matches: [], limited: false });
   await page.getByRole('button', { name: 'Retry' }).click();
   await expect(page.getByText(/No matching saved hints/)).toBeVisible();
   await page.keyboard.press('Escape');
   api.set({}, 403);
-  await api.trigger.click();
+  await api.trigger();
   await expect(
     page.getByText(/Document access is no longer available/),
   ).toBeVisible();
@@ -202,7 +217,7 @@ for (const theme of ['light', 'dark'] as const)
     const api = await setup(page);
     if (theme === 'dark')
       await page.getByRole('button', { name: 'Switch to dark theme' }).click();
-    await api.trigger.click();
+    await api.trigger();
     await expect(
       page.getByRole('dialog').getByText('Second report.pdf'),
     ).toBeVisible();
@@ -229,7 +244,7 @@ for (const theme of ['light', 'dark'] as const)
         },
       ],
     });
-    await api.trigger.click();
+    await api.trigger();
     const dialog = page.getByRole('dialog', {
       name: 'Possible related documents',
     });
@@ -256,7 +271,7 @@ test('revalidation discards a stale response and refreshes candidate access', as
 }) => {
   const api = await setup(page);
   api.hold();
-  await api.trigger.click();
+  await api.trigger();
   await expect.poll(api.calls).toBe(1);
   api.set({ ...result, matches: [], limited: false });
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
@@ -274,7 +289,7 @@ test('malformed and oversized responses fail safely and can retry', async ({
 }) => {
   const api = await setup(page);
   api.set({ invalid: true });
-  await api.trigger.click();
+  await api.trigger();
   await expect(page.getByText(/could not be loaded/)).toBeVisible();
   api.set({ padding: 'x'.repeat(140000) });
   await page.getByRole('button', { name: 'Retry' }).click();
@@ -290,7 +305,7 @@ test('malformed and oversized responses fail safely and can retry', async ({
 test('changing patient clears an in-flight lookup', async ({ page }) => {
   const api = await setup(page);
   api.hold();
-  await api.trigger.click();
+  await api.trigger();
   await expect.poll(api.calls).toBe(1);
   await page.keyboard.press('Escape');
   await page
@@ -310,7 +325,7 @@ test('lookup timeout is recoverable and discards the late response', async ({
   const api = await setup(page);
   await page.clock.install();
   api.hold();
-  await api.trigger.click();
+  await api.trigger();
   await expect.poll(api.calls).toBe(1);
   await page.clock.fastForward(15_001);
   await expect(

@@ -5,6 +5,8 @@ import { RelatedDocumentsDialog } from './RelatedDocumentsDialog';
 import type { ProcessingConsentSource } from './ProcessingConsentDialog';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FileText, UploadCloud, UserRound } from 'lucide-react';
+import { documentActions } from './document-actions';
+import type { DocumentActionId } from './document-actions';
 import './upload.css';
 import { DocumentTextDialog } from './DocumentTextDialog';
 import { SavedExtractionDialog } from './SavedExtractionDialog';
@@ -109,6 +111,37 @@ function uploadResult(value: unknown): value is UploadResult {
   );
 }
 
+function usePhoneLayout() {
+  const query = '(max-width: 1023px)';
+  const [phone, setPhone] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia(query).matches,
+  );
+  useEffect(() => {
+    const media = window.matchMedia(query);
+    const update = () => setPhone(media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+  return phone;
+}
+
+const actionLabels: Record<DocumentActionId, string> = {
+  preview: 'Preview',
+  download: 'Download',
+  extract: 'Extract text',
+  ocr: 'Recognize text (OCR)',
+  saved: 'Saved text',
+  related: 'Possible related documents',
+  consent: 'Processing consent',
+  edit: 'Edit title',
+  trash: 'Move to Trash',
+};
+
+const monthKey = (iso: string) => {
+  const date = new Date(iso);
+  return `${date.getFullYear()}-${date.getMonth()}`;
+};
+
 export function DocumentsPanel({
   onRequestUpload,
   refreshRevision = 0,
@@ -182,6 +215,23 @@ export function DocumentsPanel({
   const extractionTrigger = useRef<HTMLButtonElement | null>(null);
   const extractionRestoreFocus = useRef(false);
   const [actionError, setActionError] = useState('');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [sheetId, setSheetId] = useState<string | null>(null);
+  const rowButtons = useRef(new Map<string, HTMLButtonElement>());
+  const actionDocument = useRef<string | null>(null);
+  const sheetAction = useRef<DocumentActionId | null>(null);
+  const fallbackFocus = () => {
+    const row = actionDocument.current
+      ? rowButtons.current.get(actionDocument.current)
+      : undefined;
+    if (row?.isConnected && !row.disabled) return row;
+    return (
+      panel.current?.querySelector<HTMLButtonElement>(
+        '[aria-label="Document views"] button[aria-pressed="true"]',
+      ) ?? panel.current
+    );
+  };
+  const phone = usePhoneLayout();
   const [filters, setFilters] = useState<BrowseFilters>({
     query: '',
     category: '',
@@ -200,6 +250,8 @@ export function DocumentsPanel({
   const previewTrigger = useRef<HTMLElement | null>(null);
   const previewRestoreFocus = useRef(false);
   const panel = useRef<HTMLElement | null>(null);
+  const detailsPanel = useRef<HTMLElement | null>(null);
+  const focusDetails = useRef(false);
   const restoreAfterReload = useRef(false);
   const editAction = useRef<AbortController | null>(null);
   const editingBusy = useRef(false);
@@ -240,9 +292,7 @@ export function DocumentsPanel({
     (extractionTrigger.current?.isConnected &&
     !extractionTrigger.current.disabled
       ? extractionTrigger.current
-      : (panel.current?.querySelector<HTMLButtonElement>(
-          '[aria-label="Document views"] button[aria-pressed="true"]',
-        ) ?? panel.current)
+      : fallbackFocus()
     )?.focus();
   }, [list, busy, patientsLoading]);
   useEffect(() => {
@@ -254,9 +304,7 @@ export function DocumentsPanel({
       previewTrigger.current.disabled
     )
       ? previewTrigger.current
-      : (panel.current?.querySelector<HTMLButtonElement>(
-          '[aria-label="Document views"] button[aria-pressed="true"]',
-        ) ?? panel.current)
+      : fallbackFocus()
     )?.focus();
   }, [list, busy, patientsLoading]);
   useEffect(() => {
@@ -278,9 +326,7 @@ export function DocumentsPanel({
       lifecycleTrigger.current.disabled
     )
       ? lifecycleTrigger.current
-      : (panel.current?.querySelector<HTMLButtonElement>(
-          '[aria-label="Document views"] button[aria-pressed="true"]',
-        ) ?? panel.current)
+      : fallbackFocus()
     )?.focus();
   }, [list, busy, patientsLoading]);
   useEffect(() => {
@@ -703,7 +749,7 @@ export function DocumentsPanel({
     revision: `${version}:${refreshRevision}:${searchRevision}`,
     onDenied: denyExtraction,
   });
-  const filtered = filterError
+  const filteredDocs = filterError
     ? []
     : (current?.documents ?? []).filter(
         (doc) =>
@@ -711,6 +757,15 @@ export function DocumentsPanel({
           (matchesDocumentTitle(doc, filters.query) ||
             (doc.canView && search.documentIds.has(doc.id))),
       );
+  const filtered = filteredDocs;
+  const selectedDoc =
+    filtered.find((doc) => doc.id === selectedId) ?? filtered[0] ?? null;
+  const sheetDoc = phone
+    ? (filtered.find((doc) => doc.id === sheetId) ?? null)
+    : null;
+  useEffect(() => {
+    if (sheetId && !sheetDoc) setSheetId(null);
+  }, [sheetId, sheetDoc]);
   useEffect(() => {
     if (
       !initialDocument ||
@@ -746,6 +801,7 @@ export function DocumentsPanel({
       );
       return;
     }
+    setSelectedId(target.id);
     row.focus({ preventScroll: false });
     if (initialDocument.intent === 'preview' && target.canView)
       void read(target, false);
@@ -760,6 +816,108 @@ export function DocumentsPanel({
     read,
   ]);
   if (!displayPatient) return <p>Select a patient to view documents.</p>;
+  const runAction = (
+    doc: DocumentSummary,
+    id: DocumentActionId,
+    trigger: HTMLButtonElement | null,
+  ) => {
+    if (busy || patientsLoading) return;
+    if (!patientId) return;
+    actionDocument.current = doc.id;
+    const source = { patientId, documentId: doc.id, title: doc.title };
+    const shared = {
+      patientId: displayPatient.id,
+      documentId: doc.id,
+      title: doc.title,
+      patientName: displayPatient.displayName,
+    };
+    if (id === 'preview' || id === 'download') {
+      if (window.document.activeElement !== trigger) trigger?.focus();
+      void read(doc, id === 'download');
+    } else if (id === 'extract' || id === 'ocr' || id === 'saved') {
+      extractionTrigger.current = trigger;
+      setExtraction(
+        id === 'extract'
+          ? { kind: 'pdf', ...source, bytes: doc.bytes }
+          : id === 'ocr'
+            ? { kind: 'ocr', ...source, bytes: doc.bytes, mime: doc.mimeType }
+            : {
+                kind: 'saved',
+                ...source,
+                bytes: doc.bytes,
+                mime: doc.mimeType,
+                patientName: displayPatient.displayName,
+              },
+      );
+    } else if (id === 'related') {
+      relatedTrigger.current = trigger;
+      setRelated(shared);
+    } else if (id === 'consent') {
+      consentTrigger.current = trigger;
+      setConsent(shared);
+    } else if (id === 'edit') {
+      editTrigger.current = trigger;
+      setNotice('');
+      setEditError('');
+      setEditing(source);
+    } else {
+      lifecycleTrigger.current = trigger;
+      setNotice('');
+      setLifecycleError('');
+      setLifecycle({ ...source, action: 'trash' });
+    }
+  };
+  const actionButtons = (doc: DocumentSummary, inSheet: boolean) => {
+    const ids = documentActions(doc);
+    const primary = ids.filter((id) => id === 'preview' || id === 'download');
+    const secondary = ids.filter(
+      (id) => id !== 'preview' && id !== 'download' && id !== 'trash',
+    );
+    const button = (id: DocumentActionId, className: string) => (
+      <Button
+        key={id}
+        type="button"
+        variant={id === 'preview' ? 'default' : 'ghost'}
+        className={className}
+        disabled={busy || patientsLoading}
+        aria-label={`${actionLabels[id]} ${doc.title}`}
+        onClick={(event) => {
+          if (!inSheet) return runAction(doc, id, event.currentTarget);
+          sheetAction.current = id;
+          setSheetId(null);
+        }}
+      >
+        {actionLabels[id]}
+      </Button>
+    );
+    return (
+      <>
+        {primary.length > 0 && (
+          <div className="doc-actions__primary">
+            {primary.map((id) =>
+              button(
+                id,
+                id === 'preview' ? 'doc-action--open' : 'doc-action--quiet',
+              ),
+            )}
+          </div>
+        )}
+        {secondary.length > 0 && (
+          <div className="doc-actions__list">
+            {secondary.map((id) => button(id, 'doc-action'))}
+          </div>
+        )}
+        {ids.includes('trash') &&
+          button('trash', 'doc-action doc-action--danger')}
+      </>
+    );
+  };
+  const metaLine = (doc: DocumentSummary) => (
+    <>
+      {doc.categoryName ?? 'Unclassified'} · Uploaded{' '}
+      {new Date(doc.createdAt).toLocaleDateString()}
+    </>
+  );
   const categories = [
     ...new Map(
       (current?.documents ?? []).map((doc) => [
@@ -930,216 +1088,147 @@ export function DocumentsPanel({
             />
           </div>
           {filtered.length ? (
-            <ul className="item-list">
-              {filtered.map((doc) => (
-                <li
-                  key={doc.id}
-                  data-document-id={doc.id}
-                  tabIndex={-1}
-                  className="item-row"
-                >
-                  <div className="item-row__head">
-                    <span className="item-row__icon" aria-hidden="true">
-                      <FileText size={20} />
-                    </span>
-                    <div className="item-row__body">
-                      <span className="item-row__title">{doc.title}</span>
-                      <span className="item-row__meta">
-                        {doc.categoryName ?? 'Unclassified'} · Uploaded{' '}
-                        {new Date(doc.createdAt).toLocaleDateString()}
-                      </span>
-                      {doc.canView && search.documentIds.has(doc.id) ? (
-                        <p className="item-row__badge">
-                          Saved text match · Unverified
-                        </p>
-                      ) : null}
-                    </div>
-                  </div>
-                  <div className="item-row__actions">
-                    <div className="item-row__group">
-                      {doc.canView && (
-                        <Button
-                          variant="ghost"
-                          className="row-action row-action--primary"
-                          disabled={busy || patientsLoading}
-                          aria-label={`Preview ${doc.title}`}
-                          onClick={() => void read(doc, false)}
-                        >
-                          Preview
-                        </Button>
-                      )}
-                      {doc.canExport && (
-                        <Button
-                          variant="ghost"
-                          className="row-action"
-                          disabled={busy || patientsLoading}
-                          aria-label={`Download ${doc.title}`}
-                          onClick={() => void read(doc, true)}
-                        >
-                          Download
-                        </Button>
-                      )}
-                    </div>
-                    <div className="item-row__group">
-                      {doc.canView && doc.mimeType === 'application/pdf' && (
-                        <Button
-                          variant="ghost"
-                          className="row-action"
-                          disabled={busy || patientsLoading}
-                          aria-label={`Extract text ${doc.title}`}
-                          onClick={(event) => {
-                            extractionTrigger.current = event.currentTarget;
-                            setExtraction({
-                              kind: 'pdf',
-                              patientId: patientId!,
-                              documentId: doc.id,
-                              title: doc.title,
-                              bytes: doc.bytes,
-                            });
-                          }}
-                        >
-                          Extract text
-                        </Button>
-                      )}
-                      {doc.canView &&
-                        [
-                          'application/pdf',
-                          'image/jpeg',
-                          'image/png',
-                          'image/webp',
-                        ].includes(doc.mimeType) && (
-                          <Button
-                            variant="ghost"
-                            className="row-action"
-                            disabled={busy || patientsLoading}
-                            aria-label={`Recognize text (OCR) ${doc.title}`}
-                            onClick={(event) => {
-                              extractionTrigger.current = event.currentTarget;
-                              setExtraction({
-                                patientId: patientId!,
-                                documentId: doc.id,
-                                title: doc.title,
-                                bytes: doc.bytes,
-                                kind: 'ocr',
-                                mime: doc.mimeType,
-                              });
-                            }}
+            <div className="docs-layout">
+              <div className="docs-groups">
+                {filtered
+                  .reduce<
+                    { key: string; label: string; docs: DocumentSummary[] }[]
+                  >((groups, doc) => {
+                    const key = monthKey(doc.createdAt);
+                    const last = groups[groups.length - 1];
+                    if (last?.key === key) last.docs.push(doc);
+                    else
+                      groups.push({
+                        key,
+                        label: new Date(doc.createdAt).toLocaleDateString(
+                          undefined,
+                          { month: 'long', year: 'numeric' },
+                        ),
+                        docs: [doc],
+                      });
+                    return groups;
+                  }, [])
+                  .map((group) => (
+                    <section key={group.key} className="docs-group">
+                      <h2 className="docs-month">{group.label}</h2>
+                      <ul className="item-list docs-list">
+                        {group.docs.map((doc) => (
+                          <li
+                            key={doc.id}
+                            data-document-id={doc.id}
+                            tabIndex={-1}
+                            className="docs-item"
                           >
-                            Recognize text (OCR)
-                          </Button>
-                        )}
-                      {doc.canView && (
-                        <Button
-                          variant="ghost"
-                          className="row-action"
-                          disabled={busy || patientsLoading}
-                          aria-label={`Saved text ${doc.title}`}
-                          onClick={(event) => {
-                            extractionTrigger.current = event.currentTarget;
-                            setExtraction({
-                              kind: 'saved',
-                              mime: doc.mimeType,
-                              patientName: displayPatient.displayName,
-                              patientId: patientId!,
-                              documentId: doc.id,
-                              title: doc.title,
-                              bytes: doc.bytes,
-                            });
-                          }}
-                        >
-                          Saved text
-                        </Button>
-                      )}
-                    </div>
-                    <div className="item-row__group">
-                      {doc.canView && (
-                        <Button
-                          variant="ghost"
-                          className="row-action"
-                          disabled={busy || patientsLoading}
-                          aria-label={`Possible related documents ${doc.title}`}
-                          onClick={(event) => {
-                            relatedTrigger.current = event.currentTarget;
-                            setRelated({
-                              patientId: displayPatient.id,
-                              patientName: displayPatient.displayName,
-                              documentId: doc.id,
-                              title: doc.title,
-                            });
-                          }}
-                        >
-                          Possible related documents
-                        </Button>
-                      )}
-                      {doc.canView && doc.canManageConsent === true && (
-                        <Button
-                          variant="ghost"
-                          className="row-action"
-                          disabled={busy || patientsLoading}
-                          aria-label={`Processing consent ${doc.title}`}
-                          onClick={(event) => {
-                            consentTrigger.current = event.currentTarget;
-                            setConsent({
-                              patientId: displayPatient.id,
-                              documentId: doc.id,
-                              patientName: displayPatient.displayName,
-                              title: doc.title,
-                            });
-                          }}
-                        >
-                          Processing consent
-                        </Button>
-                      )}
-                      {doc.canEdit && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          className="row-action"
-                          disabled={busy || patientsLoading}
-                          aria-label={`Edit title ${doc.title}`}
-                          onClick={(event) => {
-                            editTrigger.current = event.currentTarget;
-                            setNotice('');
-                            setEditError('');
-                            setEditing({
-                              patientId: patientId!,
-                              documentId: doc.id,
-                              title: doc.title,
-                            });
-                          }}
-                        >
-                          Edit title
-                        </Button>
-                      )}
-                    </div>
-                    <div className="item-row__group item-row__group--end">
-                      {doc.canEdit && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          className="row-action row-action--danger"
-                          disabled={busy || patientsLoading}
-                          aria-label={`Move to Trash ${doc.title}`}
-                          onClick={(event) => {
-                            lifecycleTrigger.current = event.currentTarget;
-                            setNotice('');
-                            setLifecycleError('');
-                            setLifecycle({
-                              patientId: patientId!,
-                              documentId: doc.id,
-                              title: doc.title,
-                              action: 'trash',
-                            });
-                          }}
-                        >
-                          Move to Trash
-                        </Button>
-                      )}
-                    </div>
+                            <button
+                              type="button"
+                              className="doc-row"
+                              ref={(element) => {
+                                if (element)
+                                  rowButtons.current.set(doc.id, element);
+                                else rowButtons.current.delete(doc.id);
+                              }}
+                              aria-label={`Open ${doc.title}`}
+                              aria-describedby={
+                                doc.canView && search.documentIds.has(doc.id)
+                                  ? `doc-meta-${doc.id} doc-badge-${doc.id}`
+                                  : `doc-meta-${doc.id}`
+                              }
+                              aria-pressed={
+                                phone
+                                  ? undefined
+                                  : (selectedDoc?.id ?? null) === doc.id
+                              }
+                              aria-haspopup={phone ? 'dialog' : undefined}
+                              disabled={patientsLoading}
+                              onClick={(event) => {
+                                if (phone) {
+                                  sheetAction.current = null;
+                                  setSelectedId(doc.id);
+                                  setSheetId(doc.id);
+                                } else if (
+                                  event.detail === 0 &&
+                                  selectedDoc?.id === doc.id
+                                )
+                                  detailsPanel.current?.focus();
+                                else {
+                                  focusDetails.current = event.detail === 0;
+                                  setSelectedId(doc.id);
+                                }
+                              }}
+                            >
+                              <span className="doc-thumb" aria-hidden="true">
+                                <i />
+                                <i />
+                                <i />
+                                <i />
+                              </span>
+                              <span className="doc-row__body">
+                                <span className="doc-row__title">
+                                  {doc.title}
+                                </span>
+                                <span
+                                  className="doc-row__meta"
+                                  id={`doc-meta-${doc.id}`}
+                                >
+                                  {metaLine(doc)}
+                                  {!doc.canView && doc.canExport
+                                    ? ' · Export only'
+                                    : ''}
+                                </span>
+                                {doc.canView &&
+                                search.documentIds.has(doc.id) ? (
+                                  <span
+                                    className="item-row__badge"
+                                    id={`doc-badge-${doc.id}`}
+                                  >
+                                    Saved text match · Unverified
+                                  </span>
+                                ) : null}
+                              </span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  ))}
+              </div>
+              {!phone && selectedDoc && (
+                <aside
+                  key={selectedDoc.id}
+                  ref={(element) => {
+                    detailsPanel.current = element;
+                    if (element && focusDetails.current) {
+                      focusDetails.current = false;
+                      element.focus();
+                    }
+                  }}
+                  tabIndex={-1}
+                  className="doc-panel"
+                  aria-label={`Details for ${selectedDoc.title}`}
+                >
+                  <span className="doc-panel__paper" aria-hidden="true">
+                    <span className="doc-thumb doc-thumb--large">
+                      <i />
+                      <i />
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                  </span>
+                  <p className="doc-panel__kind">
+                    {selectedDoc.categoryName ?? 'Unclassified'}
+                  </p>
+                  <h2 className="doc-panel__title">{selectedDoc.title}</h2>
+                  <p className="doc-panel__meta">
+                    Uploaded{' '}
+                    {new Date(selectedDoc.createdAt).toLocaleDateString()}
+                  </p>
+                  <div className="doc-actions">
+                    {actionButtons(selectedDoc, false)}
                   </div>
-                </li>
-              ))}
-            </ul>
+                </aside>
+              )}
+            </div>
           ) : (
             <p className="empty-inline">
               {current.documents.length
@@ -1185,6 +1274,32 @@ export function DocumentsPanel({
           )}
         </section>
       )}
+      <Dialog
+        open={!!sheetDoc}
+        onOpenChange={(open) => {
+          if (!open) setSheetId(null);
+        }}
+      >
+        {sheetDoc && (
+          <DialogContent
+            className="doc-sheet"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              const row = rowButtons.current.get(sheetDoc.id) ?? null;
+              const id = sheetAction.current;
+              sheetAction.current = null;
+              if (id) runAction(sheetDoc, id, row);
+              else row?.focus();
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>{sheetDoc.title}</DialogTitle>
+              <DialogDescription>{metaLine(sheetDoc)}</DialogDescription>
+            </DialogHeader>
+            <div className="doc-actions">{actionButtons(sheetDoc, true)}</div>
+          </DialogContent>
+        )}
+      </Dialog>
       {actionError && (
         <p role="alert" className="inline-note" data-tone="error">
           {actionError}
@@ -1211,9 +1326,7 @@ export function DocumentsPanel({
             }
             (lifecycleTrigger.current?.isConnected
               ? lifecycleTrigger.current
-              : (panel.current?.querySelector<HTMLButtonElement>(
-                  '[aria-label="Document views"] button[aria-pressed="true"]',
-                ) ?? panel.current)
+              : fallbackFocus()
             )?.focus();
           }}
         >
@@ -1376,9 +1489,7 @@ export function DocumentsPanel({
               (extractionTrigger.current?.isConnected &&
               !extractionTrigger.current.disabled
                 ? extractionTrigger.current
-                : (panel.current?.querySelector<HTMLButtonElement>(
-                    '[aria-label="Document views"] button[aria-pressed="true"]',
-                  ) ?? panel.current)
+                : fallbackFocus()
               )?.focus();
             }}
           />
@@ -1399,9 +1510,7 @@ export function DocumentsPanel({
               (extractionTrigger.current?.isConnected &&
               !extractionTrigger.current.disabled
                 ? extractionTrigger.current
-                : (panel.current?.querySelector<HTMLButtonElement>(
-                    '[aria-label="Document views"] button[aria-pressed="true"]',
-                  ) ?? panel.current)
+                : fallbackFocus()
               )?.focus();
             }}
           />
@@ -1422,9 +1531,7 @@ export function DocumentsPanel({
             }
             (previewTrigger.current?.isConnected
               ? previewTrigger.current
-              : (panel.current?.querySelector<HTMLButtonElement>(
-                  '[aria-label="Document views"] button[aria-pressed="true"]',
-                ) ?? panel.current)
+              : fallbackFocus()
             )?.focus();
           }}
         >

@@ -1,3 +1,9 @@
+import {
+  documentAction,
+  documentRow,
+  expectNoDocumentAction,
+  openDocument,
+} from './support/documents';
 import AxeBuilder from '@axe-core/playwright';
 import { Buffer } from 'node:buffer';
 import { expect, test, type Page } from '@playwright/test';
@@ -351,12 +357,15 @@ for (const expandedView of [false, true])
     await expect(row).toBeFocused();
     await expect(row).toHaveAttribute('tabindex', '-1');
     await expect(row).toContainText(exportOnly.title);
+    await openDocument(page, exportOnly.title);
     await expect(
-      row.getByRole('button', {
-        name: `Preview ${exportOnly.title}`,
-        exact: true,
-      }),
-    ).toHaveCount(expandedView ? 1 : 0);
+      documentAction(page, 'Download', exportOnly.title),
+    ).toBeVisible();
+    if (!expandedView)
+      await expectNoDocumentAction(page, 'Preview', exportOnly.title);
+    await expect(documentAction(page, 'Preview', exportOnly.title)).toHaveCount(
+      expandedView ? 1 : 0,
+    );
     await expect(
       page.getByRole('dialog', { name: 'Document preview', exact: true }),
     ).toHaveCount(0);
@@ -488,7 +497,9 @@ test('View all opens ordinary Documents browsing without an automatic record act
   await expect(
     page.getByRole('searchbox', { name: 'Search documents', exact: true }),
   ).toHaveValue('');
-  await expect(page.getByText(old.title, { exact: true })).toBeVisible();
+  await expect(
+    documentRow(page, old.title).getByText(old.title, { exact: true }),
+  ).toBeVisible();
   expect(api.previews).toEqual([]);
   expect(api.downloads).toEqual([]);
   expect(api.errors).toEqual([]);

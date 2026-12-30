@@ -1,3 +1,12 @@
+import {
+  actionReturnFocus,
+  clickDocumentAction,
+  documentAction,
+  documentRow,
+  expectNoDocumentAction,
+  isPhone,
+  openDocument,
+} from './support/documents';
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import type { DocumentSearchInput, DocumentSummary } from '@fmv/contracts';
@@ -59,11 +68,17 @@ const records: DocumentSummary[] = [
     canExport: true,
   },
 ];
-const source = (page: Page) =>
-  page.getByRole('button', {
-    name: 'Saved text Synthetic saved source.pdf',
-    exact: true,
-  });
+const sourceTitle = 'Synthetic saved source.pdf';
+const source = (page: Page) => documentAction(page, 'Saved text', sourceTitle);
+async function expectSource(page: Page) {
+  await openDocument(page, sourceTitle);
+  await expect(source(page)).toBeVisible();
+  if (isPhone(page)) await page.keyboard.press('Escape');
+}
+async function expectNoSource(page: Page) {
+  await expect(documentRow(page, sourceTitle)).toHaveCount(0);
+  await expectNoDocumentAction(page, 'Saved text', sourceTitle);
+}
 const search = (page: Page) =>
   page.getByRole('searchbox', { name: 'Search documents' });
 
@@ -200,13 +215,17 @@ test('saved text IDs union with metadata, respect View and current list, and ope
     truncated: false,
   });
   await search(page).fill('  Needle  ');
-  await expect(source(page)).toBeVisible();
+  await expect(documentRow(page, sourceTitle)).toBeVisible();
   await expect(
-    page.getByText('Needle filename.pdf', { exact: true }),
+    documentRow(page, 'Needle filename.pdf').getByText('Needle filename.pdf', {
+      exact: true,
+    }),
   ).toBeVisible();
   await expect(
     page.getByText('Restricted source.pdf', { exact: true }),
   ).toHaveCount(0);
+  await openDocument(page, sourceTitle);
+  await expect(source(page)).toBeVisible();
   await expect(
     page.getByText('Saved text match · Unverified', { exact: true }),
   ).toHaveCount(1);
@@ -221,7 +240,9 @@ test('saved text IDs union with metadata, respect View and current list, and ope
   ).toBeVisible();
   expect(await dialog.locator('b').count()).toBe(0);
   await page.keyboard.press('Escape');
-  await expect(source(page)).toBeFocused();
+  await expect(
+    actionReturnFocus(page, 'Saved text', sourceTitle),
+  ).toBeFocused();
   expect(api.errors).toEqual([]);
   const storage = await page.evaluate(() =>
     JSON.stringify({
@@ -238,24 +259,24 @@ test('debounces query and immediately hides old IDs across query/category/date c
 }) => {
   const api = await setup(page);
   await search(page).fill('needle');
-  await expect(source(page)).toBeVisible();
+  await expectSource(page);
   api.hold();
   await search(page).fill('new term');
-  await expect(source(page)).toHaveCount(0);
+  await expectNoSource(page);
   await expect.poll(() => api.requests.length).toBe(2);
   await page
     .getByLabel('Category', { exact: true })
     .selectOption(otherCategoryId);
   api.release();
-  await expect(source(page)).toHaveCount(0);
+  await expectNoSource(page);
   await page.getByRole('button', { name: 'Clear filters' }).click();
   await search(page).fill('needle');
-  await expect(source(page)).toBeVisible();
+  await expectSource(page);
   api.hold();
   await page.getByLabel('Uploaded from').fill('2026-03-09');
-  await expect(source(page)).toHaveCount(0);
+  await expectNoSource(page);
   api.release();
-  await expect(source(page)).toHaveCount(0);
+  await expectNoSource(page);
   const count = api.requests.length;
   await search(page).fill('n');
   await search(page).fill('ne');
@@ -268,7 +289,7 @@ test('debounces query and immediately hides old IDs across query/category/date c
   await search(page).fill('n');
   await search(page).fill('ne');
   await search(page).fill('needle');
-  await expect(source(page)).toBeVisible();
+  await expectSource(page);
   expect(api.requests).toHaveLength(before + 1);
 });
 
@@ -280,7 +301,7 @@ test('server filters use inclusive and exclusive local midnights across DST', as
   await page.getByLabel('Uploaded from').fill('2026-03-08');
   await page.getByLabel('Uploaded through').fill('2026-03-08');
   await search(page).fill('needle');
-  await expect(source(page)).toBeVisible();
+  await expectSource(page);
   const dates = await page.evaluate(() => ({
     uploadedFrom: new Date(2026, 2, 8).toISOString(),
     uploadedBefore: new Date(2026, 2, 9).toISOString(),
@@ -291,7 +312,7 @@ test('server filters use inclusive and exclusive local midnights across DST', as
   ).toBe(23 * 60 * 60 * 1000);
   await page.getByLabel('Uploaded from').fill('2026-03-10');
   await expect(page.getByRole('alert')).toContainText('start date');
-  await expect(source(page)).toHaveCount(0);
+  await expectNoSource(page);
   await page.waitForTimeout(350);
   expect(api.requests).toHaveLength(1);
 });
@@ -304,9 +325,11 @@ test('failure and invalid responses leave titles usable and recover only through
   await search(page).fill('needle');
   await expect(page.getByText(/Results are incomplete/)).toBeVisible();
   await expect(
-    page.getByText('Needle filename.pdf', { exact: true }),
+    documentRow(page, 'Needle filename.pdf').getByText('Needle filename.pdf', {
+      exact: true,
+    }),
   ).toBeVisible();
-  await expect(source(page)).toHaveCount(0);
+  await expectNoSource(page);
   api.status(200);
   api.result({ documentIds: [textId, textId], truncated: false });
   const retry = page.getByRole('button', {
@@ -315,11 +338,11 @@ test('failure and invalid responses leave titles usable and recover only through
   });
   await retry.click();
   await expect(page.getByText(/Results are incomplete/)).toBeVisible();
-  await expect(source(page)).toHaveCount(0);
+  await expectNoSource(page);
   api.result({ documentIds: [textId], truncated: true });
   await retry.focus();
   await page.keyboard.press('Enter');
-  await expect(source(page)).toBeVisible();
+  await expectSource(page);
   await expect(page.getByText(/Refine your search or filters/)).toBeVisible();
   expect(api.requests).toHaveLength(3);
   expect(api.errors).toEqual([]);
@@ -330,16 +353,18 @@ test('focus revalidation clears saved text IDs immediately and View revocation p
 }) => {
   const api = await setup(page);
   await search(page).fill('needle');
-  await expect(source(page)).toBeVisible();
+  await expectSource(page);
   api.holdPatients();
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await expect(source(page)).toHaveCount(0);
+  await expectNoSource(page);
   api.revoke();
   api.releasePatients();
   await expect(
-    page.getByText('Needle filename.pdf', { exact: true }),
+    documentRow(page, 'Needle filename.pdf').getByText('Needle filename.pdf', {
+      exact: true,
+    }),
   ).toBeVisible();
-  await expect(source(page)).toHaveCount(0);
+  await expectNoSource(page);
   await page.waitForTimeout(350);
   expect(api.requests).toHaveLength(1);
 });
@@ -350,7 +375,9 @@ test('switching to Trash or another patient cancels late hits and sends no empty
   const api = await setup(page, true);
   await search(page).fill('needle');
   await expect(
-    page.getByText('Needle filename.pdf', { exact: true }),
+    documentRow(page, 'Needle filename.pdf').getByText('Needle filename.pdf', {
+      exact: true,
+    }),
   ).toBeVisible();
   await page.waitForTimeout(350);
   expect(api.requests).toEqual([]);
@@ -388,7 +415,7 @@ test('late responses after switching patient or Trash cannot restore text matche
   await page
     .getByRole('button', { name: 'Active documents', exact: true })
     .click();
-  await expect(source(page)).toBeVisible();
+  await expectSource(page);
   api.hold();
   await search(page).fill('other text');
   await expect.poll(() => api.requests.length).toBe(3);
@@ -401,7 +428,7 @@ test('late responses after switching patient or Trash cannot restore text matche
     page.getByText('No documents are available for this patient.'),
   ).toBeVisible();
   await expect(search(page)).toHaveValue('');
-  await expect(source(page)).toHaveCount(0);
+  await expectNoSource(page);
 });
 
 for (const theme of ['light', 'dark'] as const)
@@ -412,10 +439,10 @@ for (const theme of ['light', 'dark'] as const)
     if (theme === 'dark')
       await page.getByRole('button', { name: 'Switch to dark theme' }).click();
     await search(page).fill('needle');
-    await expect(source(page)).toBeVisible();
+    await expectSource(page);
     for (const width of [320, 390, 1440]) {
       await page.setViewportSize({ width, height: 1000 });
-      await expect(source(page)).toBeVisible();
+      await expectSource(page);
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth > innerWidth,
@@ -488,11 +515,13 @@ test('denied search clears protected metadata instead of offering title-only fal
   await expect(
     page.getByText('Needle filename.pdf', { exact: true }),
   ).toHaveCount(0);
-  await expect(source(page)).toHaveCount(0);
+  await expectNoSource(page);
   api.status(200);
   await page.getByRole('button', { name: 'Try again', exact: true }).click();
   await expect(
-    page.getByText('Needle filename.pdf', { exact: true }),
+    documentRow(page, 'Needle filename.pdf').getByText('Needle filename.pdf', {
+      exact: true,
+    }),
   ).toBeVisible();
 });
 
@@ -510,7 +539,7 @@ test('a stalled search times out and ignores its late result before explicit ret
     page.getByRole('button', { name: 'Retry saved text search', exact: true }),
   ).toBeVisible();
   api.release();
-  await expect(source(page)).toHaveCount(0);
+  await expectNoSource(page);
   api.result({ documentIds: [], truncated: false });
   await page
     .getByRole('button', { name: 'Retry saved text search', exact: true })
@@ -521,7 +550,7 @@ test('a stalled search times out and ignores its late result before explicit ret
       'Searching saved text… Title and filename matches are available.',
     ),
   ).toHaveCount(0);
-  await expect(source(page)).toHaveCount(0);
+  await expectNoSource(page);
 });
 
 for (const initialMatch of [true, false])
@@ -560,7 +589,7 @@ for (const initialMatch of [true, false])
     );
     const query = initialMatch ? 'needle' : 'Synthetic';
     await search(page).fill(query);
-    if (initialMatch) await expect(source(page)).toBeVisible();
+    if (initialMatch) await expectSource(page);
     else
       await expect(
         page.getByText(
@@ -569,12 +598,7 @@ for (const initialMatch of [true, false])
         ),
       ).toBeVisible();
     const before = api.requests.length;
-    await page
-      .getByRole('button', {
-        name: 'Extract text Synthetic saved source.pdf',
-        exact: true,
-      })
-      .click();
+    await clickDocumentAction(page, 'Extract text', sourceTitle);
     const dialog = page.getByRole('dialog', {
       name: 'Extracted text',
       exact: true,
@@ -588,11 +612,14 @@ for (const initialMatch of [true, false])
     await expect(dialog).toContainText('Unverified text saved');
     await expect.poll(() => api.requests.length).toBeGreaterThan(before);
     await page.keyboard.press('Escape');
-    if (initialMatch) await expect(source(page)).toHaveCount(0);
-    else
+    if (initialMatch) await expectNoSource(page);
+    else {
+      await openDocument(page, sourceTitle);
       await expect(
         page.getByText('Saved text match · Unverified', { exact: true }),
       ).toHaveCount(1);
+      if (isPhone(page)) await page.keyboard.press('Escape');
+    }
     await expect(search(page)).toHaveValue(query);
     expect(api.errors).toEqual([]);
   });

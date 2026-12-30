@@ -1,3 +1,9 @@
+import {
+  actionReturnFocus,
+  clickDocumentAction,
+  expectNoDocumentAction,
+  openDocument,
+} from './support/documents';
 import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { isWithdrawProcessingConsent } from '@fmv/contracts';
@@ -44,11 +50,6 @@ const baseSnapshot = {
 };
 const dialog = (page: Page) =>
   page.getByRole('dialog', { name: 'Processing consent', exact: true });
-const entry = (page: Page, title = fileTitle) =>
-  page.getByRole('button', {
-    name: `Processing consent ${title}`,
-    exact: true,
-  });
 const preview = (page: Page) =>
   page.getByRole('button', { name: `Preview ${fileTitle}`, exact: true });
 async function setup(
@@ -266,6 +267,7 @@ async function setup(
   await page
     .getByRole('button', { name: /Consent Fixture Patient \(Your profile\)/ })
     .click();
+  await openDocument(page, fileTitle);
   await expect(preview(page)).toBeVisible();
   return {
     writes,
@@ -301,7 +303,7 @@ async function setup(
   };
 }
 async function open(page: Page) {
-  await entry(page).click();
+  await clickDocumentAction(page, 'Processing consent', fileTitle);
   await expect(dialog(page)).toContainText('External processing is disabled.');
 }
 async function withdraw(page: Page) {
@@ -343,14 +345,16 @@ test('original-only consent is directly available without saved extraction and n
   expect(api.counts().previews).toBe(0);
   expect(api.writes).toEqual([]);
   await page.keyboard.press('Escape');
-  await expect(entry(page)).toBeFocused();
+  await expect(
+    actionReturnFocus(page, 'Processing consent', fileTitle),
+  ).toBeFocused();
   clean(api);
 });
 test('delegated all-action grants do not expose owner-only consent controls', async ({
   page,
 }) => {
   const api = await setup(page, { owner: false });
-  await expect(entry(page)).toHaveCount(0);
+  await expectNoDocumentAction(page, 'Processing consent', fileTitle);
   expect(api.counts().reads).toBe(0);
   await expect(preview(page)).toBeEnabled();
   clean(api);
@@ -474,7 +478,7 @@ for (const mode of ['read-denied', 'write-denied'])
   }) => {
     const api = await setup(page);
     if (mode === 'read-denied') api.mode(mode);
-    await entry(page).click();
+    await clickDocumentAction(page, 'Processing consent', fileTitle);
     if (mode === 'write-denied') {
       await expect(dialog(page)).toContainText(
         'External processing is disabled.',
@@ -484,6 +488,7 @@ for (const mode of ['read-denied', 'write-denied'])
     }
     await expect(dialog(page)).not.toContainText(baseSnapshot.providerId);
     await page.keyboard.press('Escape');
+    await openDocument(page, fileTitle);
     await expect(preview(page)).toBeEnabled();
     await preview(page).click();
     await expect(
@@ -497,7 +502,7 @@ test('malformed claimed processing activation fails closed and recovery remains 
 }) => {
   const api = await setup(page);
   api.mode('malformed');
-  await entry(page).click();
+  await clickDocumentAction(page, 'Processing consent', fileTitle);
   await expect(
     dialog(page).getByRole('button', { name: 'Retry consent', exact: true }),
   ).toBeVisible();
@@ -558,7 +563,7 @@ test('changed document identity aborts a late consent read and never displays it
 }) => {
   const api = await setup(page);
   api.hold();
-  await entry(page).click();
+  await clickDocumentAction(page, 'Processing consent', fileTitle);
   await expect(dialog(page)).toBeVisible();
   api.changeDocument();
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
@@ -567,6 +572,7 @@ test('changed document identity aborts a late consent read and never displays it
   await expect(
     page.getByText(baseSnapshot.providerId, { exact: true }),
   ).toHaveCount(0);
+  await openDocument(page, 'Other synthetic source.png');
   await expect(
     page.getByRole('button', {
       name: 'Processing consent Other synthetic source.png',
@@ -617,7 +623,9 @@ for (const theme of ['light', 'dark'])
       path: `../../.local/screenshots/processing-consent-${theme}-${info.project.name}.png`,
     });
     await page.keyboard.press('Escape');
-    await expect(entry(page)).toBeFocused();
+    await expect(
+      actionReturnFocus(page, 'Processing consent', fileTitle),
+    ).toBeFocused();
     if (info.project.name === 'mobile') {
       await page.setViewportSize({ width: 390, height: 844 });
       await open(page);
@@ -691,6 +699,7 @@ test('history denial clears consent evidence without revoking original access', 
     'unavailable for your current access',
   );
   await page.keyboard.press('Escape');
+  await openDocument(page, fileTitle);
   await expect(preview(page)).toBeEnabled();
   expect(api.writes).toEqual([]);
   clean(api);

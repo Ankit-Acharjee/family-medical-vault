@@ -1,3 +1,9 @@
+import {
+  actionReturnFocus,
+  clickDocumentAction,
+  expectNoDocumentAction,
+  openDocument,
+} from './support/documents';
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
@@ -181,16 +187,15 @@ test('Trash confirmation cancels by keyboard, retries safely, clears preview and
   await page
     .getByRole('searchbox', { name: 'Search documents' })
     .fill('original-report');
-  await page.getByRole('button', { name: `Preview ${record.title}` }).click();
+  await clickDocumentAction(page, 'Preview', record.title);
   await expect(page.locator('iframe')).toHaveAttribute('src', /^blob:/);
   await page
     .getByRole('dialog', { name: 'Document preview', exact: true })
     .getByRole('button', { name: 'Close dialog', exact: true })
     .click();
   await expect(page.locator('iframe')).toHaveCount(0);
-  await expect(
-    page.getByRole('button', { name: `Preview ${record.title}` }),
-  ).toBeFocused();
+  await expect(actionReturnFocus(page, 'Preview', record.title)).toBeFocused();
+  await openDocument(page, record.title);
   await expect(move(page)).toBeEnabled();
   await move(page).focus();
   await expect(move(page)).toBeFocused();
@@ -200,9 +205,11 @@ test('Trash confirmation cancels by keyboard, retries safely, clears preview and
   await expect(dialog).toContainText(record.title);
   await expect(dialog).toContainText(/30 days/);
   await page.keyboard.press('Escape');
-  await expect(move(page)).toBeFocused();
+  await expect(
+    actionReturnFocus(page, 'Move to Trash', record.title),
+  ).toBeFocused();
   expect(api.writes).toEqual([]);
-  await move(page).click();
+  await clickDocumentAction(page, 'Move to Trash', record.title);
   api.status(503);
   await dialog
     .getByRole('button', { name: 'Move to Trash', exact: true })
@@ -219,7 +226,7 @@ test('Trash confirmation cancels by keyboard, retries safely, clears preview and
     page.getByText('Document moved to Trash.', { exact: true }),
   ).toBeVisible();
   await expect(activeView(page)).toBeFocused();
-  await expect(move(page)).toHaveCount(0);
+  await expectNoDocumentAction(page, 'Move to Trash', record.title);
   await trashView(page).click();
   await restore(page).click();
   const recovery = page.getByRole('dialog', {
@@ -243,6 +250,7 @@ test('Trash confirmation cancels by keyboard, retries safely, clears preview and
   await expect(trashView(page)).toBeFocused();
   await expect(restore(page)).toHaveCount(0);
   await activeView(page).click();
+  await openDocument(page, record.title);
   await expect(move(page)).toBeVisible();
   expect(api.writes).toEqual(['trash', 'trash', 'restore', 'restore']);
   expect(page.url()).toMatch(/\/#documents$/);
@@ -267,7 +275,7 @@ test('an unconfirmed Trash mutation releases its pending state and retries only 
     await gate;
     await route.fulfill({ json: { saved: true } }).catch(() => {});
   });
-  await move(page).click();
+  await clickDocumentAction(page, 'Move to Trash', record.title);
   const dialog = page.getByRole('dialog', {
     name: 'Move document to Trash',
     exact: true,
@@ -336,6 +344,7 @@ for (const action of ['trash', 'restore'] as const) {
   }) => {
     const api = await setup(page, action === 'restore');
     if (action === 'restore') await trashView(page).click();
+    if (action === 'trash') await openDocument(page, record.title);
     await (action === 'trash' ? move(page) : restore(page)).click();
     api.status(404);
     await page
@@ -385,8 +394,9 @@ test('active search, preview, download and global upload remain available after 
   await page
     .getByRole('searchbox', { name: 'Search documents' })
     .fill('original-report');
+  await openDocument(page, record.title);
   await expect(move(page)).toBeVisible();
-  await page.getByRole('button', { name: `Preview ${record.title}` }).click();
+  await clickDocumentAction(page, 'Preview', record.title);
   await expect(page.locator('iframe')).toHaveAttribute('src', /^blob:/);
   await page
     .getByRole('dialog', { name: 'Document preview', exact: true })
@@ -394,7 +404,7 @@ test('active search, preview, download and global upload remain available after 
     .click();
   await expect(page.locator('iframe')).toHaveCount(0);
   const downloaded = page.waitForEvent('download');
-  await page.getByRole('button', { name: `Download ${record.title}` }).click();
+  await clickDocumentAction(page, 'Download', record.title);
   expect((await downloaded).suggestedFilename()).toBe(record.title);
   const uploads: string[] = [];
   await page.route('**/api/patients/a/uploads**', (route) => {
@@ -434,7 +444,7 @@ for (const theme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'Switch to dark theme' }).click();
     for (const width of [320, 390, 1440]) {
       await page.setViewportSize({ width, height: 1000 });
-      await move(page).click();
+      await clickDocumentAction(page, 'Move to Trash', record.title);
       await expect(
         page.getByRole('dialog', { name: 'Move document to Trash' }),
       ).toBeVisible();
@@ -468,7 +478,7 @@ for (const theme of ['light', 'dark'] as const) {
         .getByRole('button', { name: 'Cancel', exact: true })
         .click();
     }
-    await move(page).click();
+    await clickDocumentAction(page, 'Move to Trash', record.title);
     await page
       .getByRole('dialog')
       .getByRole('button', { name: 'Move to Trash', exact: true })

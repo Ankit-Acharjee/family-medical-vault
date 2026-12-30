@@ -1,3 +1,4 @@
+import { documentRow } from './support/documents';
 import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 const patient = '11111111-1111-4111-8111-111111111111',
@@ -129,7 +130,9 @@ async function setup(page: Page, owner = true) {
     .getByRole('dialog')
     .getByRole('button', { name: /SYNTHETIC owner patient/ })
     .click();
-  await expect(page.getByText(file.title, { exact: true })).toBeVisible();
+  await expect(
+    documentRow(page, file.title).getByText(file.title, { exact: true }),
+  ).toBeVisible();
   return {
     errors,
     creates,

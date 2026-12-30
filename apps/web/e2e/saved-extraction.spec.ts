@@ -1,3 +1,10 @@
+import {
+  actionReturnFocus,
+  clickDocumentAction,
+  expectNoDocumentAction,
+  isPhone,
+  openDocument,
+} from './support/documents';
 import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { createHash } from 'node:crypto';
@@ -915,7 +922,9 @@ async function setup(
   await page
     .getByRole('button', { name: /Saved Fixture Patient \(Your profile\)/ })
     .click();
+  await openDocument(page, title);
   await expect(action(page, 'Download')).toBeVisible();
+  if (isPhone(page)) await page.keyboard.press('Escape');
   return {
     writes,
     metadataWrites,
@@ -948,7 +957,7 @@ async function setup(
   };
 }
 async function extract(page: Page) {
-  await action(page, 'Extract text').click();
+  await clickDocumentAction(page, 'Extract text', title);
   // Cold development worker/module loading can exceed the default five seconds.
   await expect(local(page)).toContainText(text, { timeout: 15000 });
 }
@@ -974,7 +983,7 @@ test('explicit Save binds pre-extraction context and reopens without fetching or
   expect(payload.result.pages[0].text).toBe(text);
   expect(payload.requestId).toMatch(/^[a-f0-9-]{36}$/);
   await page.keyboard.press('Escape');
-  await action(page, 'Saved text').click();
+  await clickDocumentAction(page, 'Saved text', title);
   await expect(saved(page)).toContainText(text);
   await expect(saved(page)).toContainText(/unverified/i);
   const savedReads = api.counts().reads;
@@ -990,7 +999,7 @@ test('explicit Save binds pre-extraction context and reopens without fetching or
   });
   expect(api.external).toEqual([]);
   await page.keyboard.press('Escape');
-  await expect(action(page, 'Saved text')).toBeFocused();
+  await expect(actionReturnFocus(page, 'Saved text', title)).toBeFocused();
 });
 test('ambiguous committed response retries exactly the same request without new context or duplicate submit', async ({
   page,
@@ -1042,7 +1051,7 @@ test('read-only users retain local extraction and can read saved text without sh
   ).toHaveCount(0);
   expect(api.writes).toEqual([]);
   await page.keyboard.press('Escape');
-  await action(page, 'Saved text').click();
+  await clickDocumentAction(page, 'Saved text', title);
   await expect(saved(page)).toContainText(text);
 });
 test('optional context failure cannot prevent local extraction or original access', async ({
@@ -1057,6 +1066,7 @@ test('optional context failure cannot prevent local extraction or original acces
   ).toBeDisabled();
   expect(api.writes).toEqual([]);
   await page.keyboard.press('Escape');
+  await openDocument(page, title);
   await expect(action(page, 'Preview')).toBeEnabled();
 });
 test('slow valid context preserves source-bound saving without fetching original early', async ({
@@ -1064,7 +1074,7 @@ test('slow valid context preserves source-bound saving without fetching original
 }) => {
   test.setTimeout(45_000);
   const api = await setup(page, { contextDelayMs: 4500 });
-  await action(page, 'Extract text').click();
+  await clickDocumentAction(page, 'Extract text', title);
   await expect.poll(() => api.counts().contexts).toBeGreaterThan(0);
   expect(api.counts().previews).toBe(0);
   await expect(local(page)).toContainText(text, { timeout: 20_000 });
@@ -1089,7 +1099,7 @@ test('hanging optional context still permits cold local extraction without any s
   const api = await setup(page);
   api.mode('metadata-held');
   try {
-    await action(page, 'Extract text').click();
+    await clickDocumentAction(page, 'Extract text', title);
     await expect(local(page)).toContainText(text, { timeout: 25_000 });
     await expect(local(page)).toContainText('Saving is unavailable');
     await expect(
@@ -1098,6 +1108,7 @@ test('hanging optional context still permits cold local extraction without any s
     expect(api.counts().previews).toBe(1);
     expect(api.writes).toEqual([]);
     await page.keyboard.press('Escape');
+    await openDocument(page, title);
     await expect(action(page, 'Preview')).toBeEnabled();
   } finally {
     api.release();
@@ -1108,18 +1119,18 @@ test('closing during a pending context does not fetch original or create a stale
 }) => {
   const api = await setup(page);
   api.mode('metadata-held');
-  await action(page, 'Extract text').click();
+  await clickDocumentAction(page, 'Extract text', title);
   await expect.poll(() => api.counts().contexts).toBeGreaterThan(0);
   await page.keyboard.press('Escape');
   await expect(local(page)).toHaveCount(0);
   api.release();
-  await expect(action(page, 'Extract text')).toBeFocused();
+  await expect(actionReturnFocus(page, 'Extract text', title)).toBeFocused();
   expect(api.counts().previews).toBe(0);
   expect(api.writes).toEqual([]);
 });
 test('empty saved text does not trigger extraction', async ({ page }) => {
   const api = await setup(page);
-  await action(page, 'Saved text').click();
+  await clickDocumentAction(page, 'Saved text', title);
   await expect(saved(page)).toContainText('No text has been saved');
   expect(api.counts().contexts).toBe(0);
   expect(api.counts().previews).toBe(0);
@@ -1129,7 +1140,7 @@ test('saved selected-page OCR preserves page, partial coverage, downsizing and u
   page,
 }) => {
   const api = await setup(page, { initial: true, selectedPage: true });
-  await action(page, 'Saved text').click();
+  await clickDocumentAction(page, 'Saved text', title);
   await expect(saved(page)).toContainText('Only the selected page');
   await expect(
     saved(page).getByRole('heading', { name: 'Page 7', exact: true }),
@@ -1143,7 +1154,7 @@ test('malformed saved output fails closed instead of displaying purported verifi
 }) => {
   const api = await setup(page, { initial: true });
   api.mode('invalid');
-  await action(page, 'Saved text').click();
+  await clickDocumentAction(page, 'Saved text', title);
   await expect(saved(page)).toContainText('Saved text could not be loaded');
   await expect(saved(page)).not.toContainText(text);
 });
@@ -1162,14 +1173,14 @@ test('lost VIEW while saved retrieval is pending discards late content', async (
 }) => {
   const api = await setup(page, { initial: true });
   api.hold();
-  await action(page, 'Saved text').click();
+  await clickDocumentAction(page, 'Saved text', title);
   await expect(saved(page)).toContainText('Loading saved');
   api.revoke();
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(saved(page)).toHaveCount(0);
   api.release();
   await expect(page.getByText(text, { exact: true })).toHaveCount(0);
-  await expect(action(page, 'Saved text')).toHaveCount(0);
+  await expectNoDocumentAction(page, 'Saved text', title);
 });
 for (const theme of ['light', 'dark'])
   test(`${theme} saved text reflows accessibly with source Find and focus`, async ({
@@ -1185,7 +1196,7 @@ for (const theme of ['light', 'dark'])
     );
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await setup(page, { initial: true, selectedPage: true });
-    await action(page, 'Saved text').click();
+    await clickDocumentAction(page, 'Saved text', title);
     await expect(saved(page)).toContainText(text);
     await saved(page)
       .getByLabel('Find in this text', { exact: true })
@@ -1204,7 +1215,7 @@ for (const theme of ['light', 'dark'])
       path: `../../.local/screenshots/saved-extraction-${theme}-${info.project.name}.png`,
     });
     await page.keyboard.press('Escape');
-    await expect(action(page, 'Saved text')).toBeFocused();
+    await expect(actionReturnFocus(page, 'Saved text', title)).toBeFocused();
   });
 
 test('export alone never exposes saved text or local extraction actions', async ({
@@ -1215,8 +1226,8 @@ test('export alone never exposes saved text or local extraction actions', async 
     canSave: false,
     initial: true,
   });
-  await expect(action(page, 'Saved text')).toHaveCount(0);
-  await expect(action(page, 'Extract text')).toHaveCount(0);
+  await expectNoDocumentAction(page, 'Saved text', title);
+  await expectNoDocumentAction(page, 'Extract text', title);
   expect(api.counts()).toEqual({ contexts: 0, reads: 0, previews: 0 });
 });
 
@@ -1240,7 +1251,7 @@ test('saved metadata stays source-linked, unverified, local and read-only, then 
     canSave: false,
     metadataText,
   });
-  await action(page, 'Saved text').click();
+  await clickDocumentAction(page, 'Saved text', title);
   const panel = saved(page).getByRole('region', { name: 'Suggested metadata' });
   await panel.locator('summary').first().click();
   await expect(panel).toContainText('Laboratory report');
@@ -1281,7 +1292,7 @@ test('saved metadata follows a replacement revision and recoverable reads withou
 }) => {
   const api = await setup(page, { initial: true, metadataText });
   api.mode('invalid');
-  await action(page, 'Saved text').click();
+  await clickDocumentAction(page, 'Saved text', title);
   await expect(saved(page)).toContainText('could not be loaded');
   await expect(
     saved(page).getByRole('region', { name: 'Suggested metadata' }),
@@ -1298,7 +1309,7 @@ test('saved metadata follows a replacement revision and recoverable reads withou
     .click();
   await expect(local(page)).toContainText('Unverified text saved');
   await page.keyboard.press('Escape');
-  await action(page, 'Saved text').click();
+  await clickDocumentAction(page, 'Saved text', title);
   const panel = saved(page).getByRole('region', { name: 'Suggested metadata' });
   await panel.locator('summary').first().click();
   await expect(panel).toContainText('Saved text revision 2');
@@ -1328,7 +1339,7 @@ for (const theme of ['light', 'dark'])
       selectedPage: true,
       metadataText,
     });
-    await action(page, 'Saved text').click();
+    await clickDocumentAction(page, 'Saved text', title);
     const panel = saved(page).getByRole('region', {
       name: 'Suggested metadata',
     });
@@ -1370,7 +1381,7 @@ for (const theme of ['light', 'dark'])
     expect(api.external).toEqual([]);
     expect(diagnostics).toEqual([]);
     await page.keyboard.press('Escape');
-    await expect(action(page, 'Saved text')).toBeFocused();
+    await expect(actionReturnFocus(page, 'Saved text', title)).toBeFocused();
   });
 
 for (const selectedPage of [false, true])
@@ -1384,7 +1395,7 @@ for (const selectedPage of [false, true])
       metadataText:
         'Laboratory report\nCollection date: 2026-11-14\nProvider: Truncated',
     });
-    await action(page, 'Saved text').click();
+    await clickDocumentAction(page, 'Saved text', title);
     const panel = saved(page).getByRole('region', {
       name: 'Suggested metadata',
     });
@@ -1398,7 +1409,7 @@ for (const selectedPage of [false, true])
   });
 
 async function openMetadata(page: Page) {
-  await action(page, 'Saved text').click();
+  await clickDocumentAction(page, 'Saved text', title);
   const panel = saved(page).getByRole('region', {
     name: 'Suggested metadata',
     exact: true,
@@ -1524,7 +1535,7 @@ test('metadata source mismatch requires source reload and denied writes clear al
     .getByRole('button', { name: 'Save suggestions', exact: true })
     .click();
   await expect(saved(page)).toHaveCount(0);
-  await expect(action(page, 'Saved text')).toHaveCount(0);
+  await expectNoDocumentAction(page, 'Saved text', title);
 });
 for (const theme of ['light', 'dark'])
   test(`${theme} persisted metadata is accessible and readable on both layouts`, async ({
@@ -1569,7 +1580,7 @@ for (const theme of ['light', 'dark'])
     expect(diagnostics).toEqual([]);
     expect(api.external).toEqual([]);
     await page.keyboard.press('Escape');
-    await expect(action(page, 'Saved text')).toBeFocused();
+    await expect(actionReturnFocus(page, 'Saved text', title)).toBeFocused();
   });
 
 test('metadata source action focuses exact excerpt on its saved page and Find can resume', async ({
@@ -1673,13 +1684,13 @@ for (const theme of ['light', 'dark'])
     expect(api.counts().previews).toBe(0);
     expect(api.external).toEqual([]);
     await page.keyboard.press('Escape');
-    await expect(action(page, 'Saved text')).toBeFocused();
+    await expect(actionReturnFocus(page, 'Saved text', title)).toBeFocused();
   });
 
 const labText =
   'Test: Synthetic analyte\nResult: <5.4\nUnit: synthetic/unit\nReference range: 1–9\nCollection date: 03/04/2026';
 async function openClinical(page: Page) {
-  await action(page, 'Saved text').click();
+  await clickDocumentAction(page, 'Saved text', title);
   const panel = saved(page).getByRole('region', {
     name: 'Clinical lab review',
     exact: true,
@@ -1762,7 +1773,7 @@ test('delegates with Edit and View may review unverified lab fields but cannot v
   ).toHaveCount(0);
   await page.keyboard.press('Escape');
   expect(api.clinicalWrites).toEqual([]);
-  await expect(action(page, 'Saved text')).toBeFocused();
+  await expect(actionReturnFocus(page, 'Saved text', title)).toBeFocused();
 });
 test('clinical optional failure preserves source and exact uncertain retries do not change payload', async ({
   page,
@@ -1820,7 +1831,7 @@ test('clinical source conflicts and denied verification clear protected context 
     .getByRole('button', { name: 'Verify selected lab fields', exact: true })
     .click();
   await expect(saved(page)).toHaveCount(0);
-  await expect(action(page, 'Saved text')).toHaveCount(0);
+  await expectNoDocumentAction(page, 'Saved text', title);
 });
 for (const theme of ['light', 'dark'])
   test(`${theme} clinical lab review reflows accessibly and preserves evidence navigation`, async ({
@@ -1869,7 +1880,7 @@ for (const theme of ['light', 'dark'])
     ).toBeFocused();
     expect(diagnostics).toEqual([]);
     await page.keyboard.press('Escape');
-    await expect(action(page, 'Saved text')).toBeFocused();
+    await expect(actionReturnFocus(page, 'Saved text', title)).toBeFocused();
   });
 
 test('later targeted confirmation preserves an earlier entry from the same source without requiring reselection', async ({
@@ -2223,7 +2234,7 @@ for (const theme of ['light', 'dark'])
     expect(api.clinicalWrites).toEqual([]);
     expect(api.external).toEqual([]);
     await page.keyboard.press('Escape');
-    await expect(action(page, 'Saved text')).toBeFocused();
+    await expect(actionReturnFocus(page, 'Saved text', title)).toBeFocused();
   });
 
 test('clinical history never changes a pending exact-body verification retry', async ({
@@ -2282,7 +2293,7 @@ test('clinical history denial immediately clears all protected review content', 
     .getByRole('button', { name: 'View previous confirmations', exact: true })
     .click();
   await expect(saved(page)).toHaveCount(0);
-  await expect(action(page, 'Saved text')).toHaveCount(0);
+  await expectNoDocumentAction(page, 'Saved text', title);
   expect(api.clinicalWrites).toEqual([]);
 });
 
@@ -2384,7 +2395,7 @@ test('original comparison explicitly validates source and preserves corrections 
   expect(api.counts().previews).toBeGreaterThan(firstReads);
   expect(api.counts().previews).toBeLessThanOrEqual(firstReads + 2);
   await page.keyboard.press('Escape');
-  await expect(action(page, 'Saved text')).toBeFocused();
+  await expect(actionReturnFocus(page, 'Saved text', title)).toBeFocused();
   const urls = await page.evaluate(() =>
     Reflect.get(window, 'syntheticOriginalUrls'),
   );
@@ -2944,7 +2955,7 @@ test('a denied withdrawal immediately clears protected context', async ({
     })
     .click();
   await expect(saved(page)).toHaveCount(0);
-  await expect(action(page, 'Saved text')).toHaveCount(0);
+  await expectNoDocumentAction(page, 'Saved text', title);
   expect(api.withdrawWrites).toHaveLength(1);
 });
 
@@ -3033,7 +3044,7 @@ test('diagnosis source excerpts stay literal, unverified and read-only with exac
     metadataText: diagnosisText,
     selectedPage: true,
   });
-  await action(page, 'Saved text').click();
+  await clickDocumentAction(page, 'Saved text', title);
   await diagnoses(page)
     .getByText('Diagnosis text · Unverified', { exact: true })
     .click();
@@ -3057,7 +3068,7 @@ test('diagnosis source excerpts stay literal, unverified and read-only with exac
   expect(api.metadataWrites).toEqual([]);
   expect(api.external).toEqual([]);
   await page.keyboard.press('Escape');
-  await expect(action(page, 'Saved text')).toBeFocused();
+  await expect(actionReturnFocus(page, 'Saved text', title)).toBeFocused();
 });
 test('diagnosis source handles missing labels and omits a character-truncated final statement', async ({
   page,
@@ -3067,7 +3078,7 @@ test('diagnosis source handles missing labels and omits a character-truncated fi
     metadataText: 'SYNTHETIC condition\nDiagnosis: SYNTHETIC truncated\n',
     characterTruncated: true,
   });
-  await action(page, 'Saved text').click();
+  await clickDocumentAction(page, 'Saved text', title);
   await diagnoses(page)
     .getByText('Diagnosis text · Unverified', { exact: true })
     .click();
@@ -3081,7 +3092,7 @@ test('diagnosis source text disappears on fresh access denial', async ({
   page,
 }) => {
   const api = await setup(page, { initial: true, metadataText: diagnosisText });
-  await action(page, 'Saved text').click();
+  await clickDocumentAction(page, 'Saved text', title);
   await diagnoses(page)
     .getByText('Diagnosis text · Unverified', { exact: true })
     .click();
@@ -3111,7 +3122,7 @@ for (const theme of ['light', 'dark'] as const)
       canSave: false,
       metadataText: `Diagnosis: ${'SYNTHETIC'.repeat(13)}\n${diagnosisText}`,
     });
-    await action(page, 'Saved text').click();
+    await clickDocumentAction(page, 'Saved text', title);
     await diagnoses(page)
       .getByText('Diagnosis text · Unverified', { exact: true })
       .click();
@@ -3170,7 +3181,7 @@ test('diagnosis confirmation preserves wording, merges selections, withdraws wit
   page,
 }) => {
   const api = await setup(page, { initial: true, metadataText: diagnosisText });
-  await action(page, 'Saved text').click();
+  await clickDocumentAction(page, 'Saved text', title);
   await confirmFirstDiagnosis(page);
   const confirmed = () =>
       diagnoses(page).getByRole('region', {
@@ -3279,7 +3290,7 @@ test('diagnosis uncertain confirmation preserves exact body through same-context
   page,
 }) => {
   const api = await setup(page, { initial: true, metadataText: diagnosisText });
-  await action(page, 'Saved text').click();
+  await clickDocumentAction(page, 'Saved text', title);
   await openDiagnosis(page);
   await diagnoses(page)
     .getByRole('checkbox', { name: /Select diagnosis source statement/ })
@@ -3317,7 +3328,7 @@ test('diagnosis committed withdrawal retries only its captured operation and den
   page,
 }) => {
   const api = await setup(page, { initial: true, metadataText: diagnosisText });
-  await action(page, 'Saved text').click();
+  await clickDocumentAction(page, 'Saved text', title);
   await confirmFirstDiagnosis(page);
   const w = diagnoses(page).getByRole('region', {
     name: 'Withdraw diagnosis source confirmations',
@@ -3369,7 +3380,7 @@ test('diagnosis source conflict requires explicit reload and changed source disc
   page,
 }) => {
   const api = await setup(page, { initial: true, metadataText: diagnosisText });
-  await action(page, 'Saved text').click();
+  await clickDocumentAction(page, 'Saved text', title);
   await openDiagnosis(page);
   await diagnoses(page)
     .getByRole('checkbox', { name: /Select diagnosis source statement/ })
@@ -3434,7 +3445,7 @@ for (const theme of ['light', 'dark'] as const)
     );
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await setup(page, { initial: true, metadataText: diagnosisText });
-    await action(page, 'Saved text').click();
+    await clickDocumentAction(page, 'Saved text', title);
     await confirmFirstDiagnosis(page);
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     const w = diagnoses(page).getByRole('region', {
@@ -3470,7 +3481,7 @@ test('diagnosis history recovers independently, preserves selection and rejects 
   page,
 }) => {
   const api = await setup(page, { initial: true, metadataText: diagnosisText });
-  await action(page, 'Saved text').click();
+  await clickDocumentAction(page, 'Saved text', title);
   await confirmFirstDiagnosis(page);
   await diagnoses(page)
     .getByRole('checkbox', { name: /Select diagnosis source statement/ })
@@ -3517,7 +3528,7 @@ test('diagnosis history recovers independently, preserves selection and rejects 
       .nth(1),
   ).toBeChecked();
   await page.keyboard.press('Escape');
-  await action(page, 'Saved text').click();
+  await clickDocumentAction(page, 'Saved text', title);
   await openDiagnosis(page);
   api.mode('diagnosis-history-conflict');
   await diagnoses(page)
@@ -3574,7 +3585,7 @@ test('medication source fields preserve dose and strength separately, remain ine
     selectedPage: true,
     metadataText: medicationSourceText,
   });
-  await action(page, 'Saved text').click();
+  await clickDocumentAction(page, 'Saved text', title);
   await openMedication(page);
   await expect(medications(page)).toContainText(
     'No active regimen or schedule is created',
@@ -3616,7 +3627,7 @@ test('medication source fields preserve dose and strength separately, remain ine
   expect(api.diagnosisWrites).toEqual([]);
   expect(api.external).toEqual([]);
   await page.keyboard.press('Escape');
-  await expect(action(page, 'Saved text')).toBeFocused();
+  await expect(actionReturnFocus(page, 'Saved text', title)).toBeFocused();
 });
 test('medication character truncation keeps the complete name and never fills an incomplete dose', async ({
   page,
@@ -3626,7 +3637,7 @@ test('medication character truncation keeps the complete name and never fills an
     metadataText: 'Medication: SYNTHETIC complete\nDose: SYNTHETIC truncated\n',
     characterTruncated: true,
   });
-  await action(page, 'Saved text').click();
+  await clickDocumentAction(page, 'Saved text', title);
   await openMedication(page);
   await expect(medications(page).getByRole('listitem')).toHaveCount(1);
   await expect(
@@ -3644,13 +3655,14 @@ test('medication prose and malformed blocks show an honest empty state with orig
     metadataText:
       'SYNTHETIC prescription prose\nMedication: SYNTHETIC\nDose: 1\nDose: 2',
   });
-  await action(page, 'Saved text').click();
+  await clickDocumentAction(page, 'Saved text', title);
   await openMedication(page);
   await expect(medications(page)).toContainText(
     'No explicitly labeled medication blocks found',
   );
   await expect(medications(page).getByRole('listitem')).toHaveCount(0);
   await page.keyboard.press('Escape');
+  await openDocument(page, title);
   await expect(action(page, 'Preview')).toBeEnabled();
 });
 test('medication proposed fields clear when current View is lost', async ({
@@ -3660,7 +3672,7 @@ test('medication proposed fields clear when current View is lost', async ({
     initial: true,
     metadataText: medicationSourceText,
   });
-  await action(page, 'Saved text').click();
+  await clickDocumentAction(page, 'Saved text', title);
   await openMedication(page);
   await expect(medications(page)).toContainText(
     'History of SYNTHETIC medicine',
@@ -3692,7 +3704,7 @@ for (const theme of ['light', 'dark'] as const)
       canSave: false,
       metadataText: `Medication: ${'SYNTHETIC'.repeat(12)}\nStrength: SYNTHETIC 5/unit\nDose: 1/2 SYNTHETIC tablet?\nInstructions: SYNTHETIC unverified`,
     });
-    await action(page, 'Saved text').click();
+    await clickDocumentAction(page, 'Saved text', title);
     await openMedication(page);
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     await expect(medications(page).getByRole('listitem')).toHaveCount(1);
@@ -3749,7 +3761,7 @@ test('medication confirmation preserves every source field, merges selected bloc
     initial: true,
     metadataText: medicationReviewText,
   });
-  await action(page, 'Saved text').click();
+  await clickDocumentAction(page, 'Saved text', title);
   await confirmMedication(page);
   const current = () =>
     medications(page).getByRole('region', {
@@ -3819,7 +3831,7 @@ for (const mode of ['medication-uncertain', 'medication-uncommitted'])
       initial: true,
       metadataText: medicationReviewText,
     });
-    await action(page, 'Saved text').click();
+    await clickDocumentAction(page, 'Saved text', title);
     await openMedication(page);
     await medications(page)
       .getByRole('checkbox', { name: /Select medication source block/ })
@@ -3868,7 +3880,7 @@ test('medication conflicts require explicit reload and denied writes clear prote
     initial: true,
     metadataText: medicationReviewText,
   });
-  await action(page, 'Saved text').click();
+  await clickDocumentAction(page, 'Saved text', title);
   await openMedication(page);
   await medications(page)
     .getByRole('checkbox', { name: /Select medication source block/ })
@@ -3926,7 +3938,7 @@ for (const theme of ['light', 'dark'])
       initial: true,
       metadataText: medicationReviewText,
     });
-    await action(page, 'Saved text').click();
+    await clickDocumentAction(page, 'Saved text', title);
     await openMedication(page);
     await expect(medications(page)).toContainText(
       'Patient: Saved Fixture Patient',
@@ -3962,7 +3974,7 @@ test('medication committed withdrawal retries only its captured operation and de
     initial: true,
     metadataText: medicationReviewText,
   });
-  await action(page, 'Saved text').click();
+  await clickDocumentAction(page, 'Saved text', title);
   await confirmMedication(page);
   const w = medications(page).getByRole('region', {
     name: 'Withdraw medication source confirmations',
@@ -4015,7 +4027,7 @@ test('saved OCR range preserves blank page provenance and reopens without origin
   page,
 }) => {
   const api = await setup(page, { initial: true, selectedRange: true });
-  await action(page, 'Saved text').click();
+  await clickDocumentAction(page, 'Saved text', title);
   await expect(saved(page)).toContainText(/returned selected page range/);
   await expect(saved(page)).toContainText(/not whole-document text/);
   await expect(saved(page)).toContainText(

@@ -1,3 +1,12 @@
+import {
+  actionReturnFocus,
+  clickDocumentAction,
+  documentAction,
+  documentRow,
+  expectNoDocumentAction,
+  isPhone,
+  openDocument,
+} from './support/documents';
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
@@ -97,12 +106,7 @@ async function setup(page: Page) {
   await page
     .getByRole('button', { name: /Browsing Patient \(Your profile\)/ })
     .click();
-  await expect(
-    page.getByRole('button', {
-      name: 'Edit title Renamed report [1].pdf',
-      exact: true,
-    }),
-  ).toBeVisible();
+  await expectEdit(page);
   return {
     listUrls,
     saves,
@@ -135,29 +139,30 @@ async function setup(page: Page) {
     },
   };
 }
-const edit = (page: Page) =>
-  page.getByRole('button', {
-    name: 'Edit title Renamed report [1].pdf',
-    exact: true,
-  });
+const reportTitle = 'Renamed report [1].pdf';
+const edit = (page: Page) => documentAction(page, 'Edit title', reportTitle);
+async function expectEdit(page: Page, title = reportTitle) {
+  await openDocument(page, title);
+  await expect(documentAction(page, 'Edit title', title)).toBeVisible();
+  if (isPhone(page)) await page.keyboard.press('Escape');
+}
 
 test('actual App filters only authorized local records by original filename, literal text, category and inclusive local dates', async ({
   page,
 }) => {
   const api = await setup(page);
-  await expect(
-    page.getByRole('button', { name: 'Edit title Other report.pdf' }),
-  ).toHaveCount(0);
+  await expectNoDocumentAction(page, 'Edit title', 'Other report.pdf');
+  if (isPhone(page)) await page.keyboard.press('Escape');
   const count = api.listUrls.length;
   await page
     .getByRole('searchbox', { name: 'Search documents' })
     .fill(' ORIGINAL.FILENAME ');
-  await expect(edit(page)).toBeVisible();
+  await expectEdit(page);
   await expect(page.getByText('Other report.pdf', { exact: true })).toHaveCount(
     0,
   );
   await page.getByRole('searchbox', { name: 'Search documents' }).fill('[1]');
-  await expect(edit(page)).toBeVisible();
+  await expectEdit(page);
   await page.getByRole('searchbox', { name: 'Search documents' }).fill('.*');
   await expect(
     page.getByText(/No documents match these filters/),
@@ -165,9 +170,11 @@ test('actual App filters only authorized local records by original filename, lit
   await page.getByRole('button', { name: 'Clear filters' }).click();
   await page.getByLabel('Category', { exact: true }).selectOption('general');
   await expect(
-    page.getByText('Other report.pdf', { exact: true }),
+    documentRow(page, 'Other report.pdf').getByText('Other report.pdf', {
+      exact: true,
+    }),
   ).toBeVisible();
-  await expect(edit(page)).toHaveCount(0);
+  await expectNoDocumentAction(page, 'Edit title', reportTitle);
   await page.getByRole('button', { name: 'Clear filters' }).click();
   const day = await page.evaluate((date) => {
     const d = new Date(date);
@@ -175,7 +182,7 @@ test('actual App filters only authorized local records by original filename, lit
   }, records[0]!.createdAt);
   await page.getByLabel('Uploaded from').fill(day);
   await page.getByLabel('Uploaded through').fill(day);
-  await expect(edit(page)).toBeVisible();
+  await expectEdit(page);
   await expect(page.getByText('Other report.pdf', { exact: true })).toHaveCount(
     0,
   );
@@ -216,6 +223,7 @@ test('actual App edit supports keyboard cancel, retry, original search and list 
   page,
 }) => {
   const api = await setup(page);
+  await openDocument(page, reportTitle);
   await edit(page).focus();
   await page.keyboard.press('Enter');
   await expect(
@@ -225,8 +233,10 @@ test('actual App edit supports keyboard cancel, retry, original search and list 
     page.getByLabel('Document title', { exact: true }),
   ).toBeFocused();
   await page.keyboard.press('Escape');
-  await expect(edit(page)).toBeFocused();
-  await edit(page).click();
+  await expect(
+    actionReturnFocus(page, 'Edit title', reportTitle),
+  ).toBeFocused();
+  await clickDocumentAction(page, 'Edit title', reportTitle);
   await page
     .getByLabel('Document title', { exact: true })
     .fill('  Updated display title  ');
@@ -243,11 +253,9 @@ test('actual App edit supports keyboard cancel, retry, original search and list 
   await page.getByRole('button', { name: 'Save title', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(
-    page.getByRole('button', { name: 'Edit title Updated display title' }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole('button', { name: 'Edit title Updated display title' }),
+    actionReturnFocus(page, 'Edit title', 'Updated display title'),
   ).toBeFocused();
+  await expectEdit(page, 'Updated display title');
   expect(api.listUrls.length).toBeGreaterThan(reads);
   expect(api.saves).toEqual([
     { title: 'Updated display title' },
@@ -256,9 +264,7 @@ test('actual App edit supports keyboard cancel, retry, original search and list 
   await page
     .getByRole('searchbox', { name: 'Search documents' })
     .fill('original.filename');
-  await expect(
-    page.getByRole('button', { name: 'Edit title Updated display title' }),
-  ).toBeVisible();
+  await expectEdit(page, 'Updated display title');
 });
 
 test('renaming a row out of its active search restores focus to the search field', async ({
@@ -267,7 +273,7 @@ test('renaming a row out of its active search restores focus to the search field
   await setup(page);
   const search = page.getByRole('searchbox', { name: 'Search documents' });
   await search.fill('Renamed report');
-  await edit(page).click();
+  await clickDocumentAction(page, 'Edit title', reportTitle);
   await page
     .getByLabel('Document title', { exact: true })
     .fill('Different display name');
@@ -283,7 +289,7 @@ test('focus revalidation preserves draft but disables save, and permission denia
   page,
 }) => {
   const api = await setup(page);
-  await edit(page).click();
+  await clickDocumentAction(page, 'Edit title', reportTitle);
   await page
     .getByLabel('Document title', { exact: true })
     .fill('Private draft');
@@ -306,7 +312,7 @@ test('focus revalidation preserves draft but disables save, and permission denia
   await expect(page.getByRole('alert')).toContainText(
     'unavailable for your current access',
   );
-  await expect(edit(page)).toHaveCount(0);
+  await expectNoDocumentAction(page, 'Edit title', reportTitle);
   await expect(page.getByText('Other report.pdf', { exact: true })).toHaveCount(
     0,
   );
@@ -319,7 +325,7 @@ test('patient switch clears filter and draft, and delayed old list cannot leak i
   await page
     .getByRole('searchbox', { name: 'Search documents' })
     .fill('original.filename');
-  await edit(page).click();
+  await clickDocumentAction(page, 'Edit title', reportTitle);
   await page
     .getByLabel('Document title', { exact: true })
     .fill('Private previous draft');
@@ -338,7 +344,7 @@ test('patient switch clears filter and draft, and delayed old list cannot leak i
     page.getByRole('searchbox', { name: 'Search documents' }),
   ).toHaveValue('');
   await expect(page.getByText('Private previous draft')).toHaveCount(0);
-  await expect(edit(page)).toHaveCount(0);
+  await expectNoDocumentAction(page, 'Edit title', reportTitle);
 });
 
 for (const theme of ['light', 'dark'] as const)
@@ -370,7 +376,7 @@ for (const theme of ['light', 'dark'] as const)
               .analyze()
           ).violations,
         ).toEqual([]);
-        await edit(page).click();
+        await clickDocumentAction(page, 'Edit title', reportTitle);
         await expect(
           page.getByLabel('Document title', { exact: true }),
         ).toBeVisible();
@@ -393,7 +399,7 @@ for (const theme of ['light', 'dark'] as const)
         await page.getByRole('button', { name: 'Cancel', exact: true }).click();
       }
     }
-    await edit(page).click();
+    await clickDocumentAction(page, 'Edit title', reportTitle);
     await expect(
       page.getByRole('dialog', { name: 'Edit document title' }),
     ).toBeVisible();

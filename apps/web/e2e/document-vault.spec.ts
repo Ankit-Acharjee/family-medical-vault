@@ -1,3 +1,8 @@
+import {
+  clickDocumentAction,
+  expectNoDocumentAction,
+  openDocument,
+} from './support/documents';
 import { expect, test, type Page } from '@playwright/test';
 const a = {
   id: 'a',
@@ -73,6 +78,7 @@ test('long document names reflow at narrow widths in both themes', async ({
     );
     for (const width of [320, 390, 430]) {
       await page.setViewportSize({ width, height: 844 });
+      await openDocument(page, 'x'.repeat(195) + '.pdf');
       await expect(
         page.getByRole('button', { name: /^Preview / }),
       ).toBeVisible();
@@ -108,10 +114,9 @@ test('lists records and hides download without export; preview uses a blob', asy
     route.fulfill({ body: '%PDF-', contentType: 'application/pdf' }),
   );
   await mount(page);
-  await expect(
-    page.getByRole('button', { name: 'Download fixture.pdf' }),
-  ).toHaveCount(0);
-  await page.getByRole('button', { name: 'Preview fixture.pdf' }).click();
+  await openDocument(page, 'fixture.pdf');
+  await expectNoDocumentAction(page, 'Download', 'fixture.pdf');
+  await clickDocumentAction(page, 'Preview', 'fixture.pdf');
   await expect(page.locator('iframe')).toHaveAttribute('sandbox', '');
   await expect(page.locator('iframe')).toHaveAttribute('src', /^blob:/);
 });
@@ -129,12 +134,11 @@ test('export-only access offers download without preview', async ({ page }) => {
     route.fulfill({ status: 404 }),
   );
   await mount(page);
+  await openDocument(page, 'fixture.pdf');
   await expect(
     page.getByRole('button', { name: 'Download fixture.pdf' }),
   ).toBeVisible();
-  await expect(
-    page.getByRole('button', { name: 'Preview fixture.pdf' }),
-  ).toHaveCount(0);
+  await expectNoDocumentAction(page, 'Preview', 'fixture.pdf');
 });
 test('upload retries the same idempotency key and waits for finalization', async ({
   page,

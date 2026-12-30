@@ -1,3 +1,11 @@
+import {
+  actionReturnFocus,
+  clickDocumentAction,
+  documentAction,
+  documentSheet,
+  isPhone,
+  openDocument,
+} from './support/documents';
 import { isHomeSummaryRead } from './support/home-reads';
 import AxeBuilder from '@axe-core/playwright';
 import { createHash } from 'node:crypto';
@@ -263,7 +271,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(
         page.getByRole('button', { name: 'Upload documents' }),
       ).toBeVisible();
-      // Every row action remains present, labelled and touch-sized.
+      await openDocument(page, 'synthetic-fixture-report.pdf');
       for (const name of [
         'Preview synthetic-fixture-report.pdf',
         'Download synthetic-fixture-report.pdf',
@@ -275,14 +283,27 @@ for (const theme of ['light', 'dark'] as const) {
         'Edit title synthetic-fixture-report.pdf',
         'Move to Trash synthetic-fixture-report.pdf',
       ]) {
-        const action = firstRow.getByRole('button', { name, exact: true });
+        const action = page.getByRole('button', { name, exact: true });
         await expect(action).toBeVisible();
         await expectTouchTarget(action, `${name} at ${viewport.name}`);
       }
       // Export-only rows offer only the permitted action.
+      const exportTitle = 'synthetic-export-only.pdf';
+      await openDocument(page, exportTitle);
       const exportOnly = page
         .getByRole('listitem')
-        .filter({ hasText: 'synthetic-export-only.pdf' });
+        .filter({ hasText: exportTitle });
+      const details = isPhone(page)
+        ? documentSheet(page)
+        : page.getByRole('complementary', {
+            name: 'Details for ' + exportTitle,
+            exact: true,
+          });
+      await expect(
+        details.getByRole('button', { name: / synthetic-export-only\.pdf$/ }),
+      ).toHaveCount(1);
+      await expect(documentAction(page, 'Download', exportTitle)).toBeVisible();
+      if (isPhone(page)) await page.keyboard.press('Escape');
       await expect(exportOnly.getByRole('button')).toHaveCount(1);
       await capture(page, `documents-${viewport.name}-${theme}`, testInfo);
     }
@@ -291,9 +312,7 @@ for (const theme of ['light', 'dark'] as const) {
     await axe(page, `documents ${theme}`);
 
     // Preview dialog: the original renders at a usable size, not 300x150.
-    await page
-      .getByRole('button', { name: 'Preview synthetic-fixture-report.pdf' })
-      .click();
+    await clickDocumentAction(page, 'Preview', 'synthetic-fixture-report.pdf');
     const previewDialog = page.getByRole('dialog');
     await expect(previewDialog).toBeVisible();
     const frame = previewDialog.locator('iframe');
@@ -311,9 +330,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.keyboard.press('Escape');
     await expect(previewDialog).toBeHidden();
     await expect(
-      page.getByRole('button', {
-        name: 'Preview synthetic-fixture-report.pdf',
-      }),
+      actionReturnFocus(page, 'Preview', 'synthetic-fixture-report.pdf'),
     ).toBeFocused();
 
     // Upload dialog with a queued synthetic file.

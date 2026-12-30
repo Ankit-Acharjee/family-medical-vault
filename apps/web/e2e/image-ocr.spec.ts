@@ -1,3 +1,9 @@
+import {
+  actionReturnFocus,
+  clickDocumentAction,
+  expectNoDocumentAction,
+  openDocument,
+} from './support/documents';
 import { mockExtractionContext } from './support/extraction-context';
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
@@ -191,7 +197,7 @@ async function setup(
   };
 }
 async function open(page: Page) {
-  await action(page).click();
+  await clickDocumentAction(page, 'Recognize text (OCR)', sourceTitle);
   await expect(dialog(page)).toBeVisible();
 }
 async function start(page: Page) {
@@ -213,6 +219,7 @@ test('OCR is explicit, English-only, local and unverified, with safe source and 
   test.setTimeout(90_000);
   const api = await setup(page);
   expect(api.reads).toHaveLength(0);
+  await openDocument(page, sourceTitle);
   await action(page).focus();
   await page.keyboard.press('Enter');
   await expect(dialog(page)).toContainText(sourceTitle);
@@ -256,7 +263,10 @@ test('OCR is explicit, English-only, local and unverified, with safe source and 
   await dialog(page)
     .getByRole('button', { name: 'Close dialog', exact: true })
     .click();
-  await expect(action(page)).toBeFocused();
+  await expect(
+    actionReturnFocus(page, 'Recognize text (OCR)', sourceTitle),
+  ).toBeFocused();
+  await openDocument(page, sourceTitle);
   await expect(
     page.getByRole('button', { name: `Preview ${sourceTitle}`, exact: true }),
   ).toBeEnabled();
@@ -301,7 +311,8 @@ test('malformed image gives retry without disabling the original', async ({
 
 test('export-only permission does not enable OCR', async ({ page }) => {
   await setup(page, { canView: false });
-  await expect(action(page)).toHaveCount(0);
+  await openDocument(page, sourceTitle);
+  await expectNoDocumentAction(page, 'Recognize text (OCR)', sourceTitle);
   await expect(
     page.getByRole('button', { name: `Download ${sourceTitle}`, exact: true }),
   ).toBeEnabled();
@@ -310,6 +321,7 @@ test('PDF originals keep their separate embedded-text extraction action', async 
   page,
 }) => {
   await setup(page, { mimeType: 'application/pdf' });
+  await openDocument(page, sourceTitle);
   await expect(action(page)).toBeVisible();
   await expect(
     page.getByRole('button', {
@@ -383,7 +395,9 @@ test('cancel during source acquisition ignores a late original and restores focu
     .click();
   await expect(dialog(page)).toHaveCount(0);
   api.release();
-  await expect(action(page)).toBeFocused();
+  await expect(
+    actionReturnFocus(page, 'Recognize text (OCR)', sourceTitle),
+  ).toBeFocused();
   await expect(
     page.getByText('FAMILY VAULT TEST', { exact: true }),
   ).toHaveCount(0);
@@ -414,7 +428,7 @@ test('revoked VIEW clears completed OCR and removes its action', async ({
   api.revoke();
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(dialog(page)).toHaveCount(0);
-  await expect(action(page)).toHaveCount(0);
+  await expectNoDocumentAction(page, 'Recognize text (OCR)', sourceTitle);
   await expect(
     page.getByText('FAMILY VAULT TEST', { exact: true }),
   ).toHaveCount(0);
@@ -556,8 +570,11 @@ test('closing during patient revalidation restores focus after access is usable'
     .getByRole('button', { name: 'Close dialog', exact: true })
     .click();
   api.releasePatients();
+  await expect(
+    actionReturnFocus(page, 'Recognize text (OCR)', sourceTitle),
+  ).toBeFocused();
+  await openDocument(page, sourceTitle);
   await expect(action(page)).toBeEnabled();
-  await expect(action(page)).toBeFocused();
 });
 
 test('oversized supported image is resized for OCR and the reduction is disclosed', async ({
@@ -664,7 +681,10 @@ for (const sample of [
     await dialog(page)
       .getByRole('button', { name: 'Close dialog', exact: true })
       .click();
-    await expect(action(page)).toBeFocused();
+    await expect(
+      actionReturnFocus(page, 'Recognize text (OCR)', sourceTitle),
+    ).toBeFocused();
+    await openDocument(page, sourceTitle);
     await expect(
       page.getByRole('button', { name: `Preview ${sourceTitle}`, exact: true }),
     ).toBeEnabled();

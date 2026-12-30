@@ -3,6 +3,13 @@ import { mockExtractionContext } from './support/extraction-context';
 import { deflateSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import {
+  actionReturnFocus,
+  clickDocumentAction,
+  documentAction,
+  expectNoDocumentAction,
+  openDocument,
+} from './support/documents';
 
 // AI-01/05/06, DOC-02, SEC-02/05: synthetic scanned pages and mocked access.
 // Image XObjects contain the only page content: there are no PDF text operators.
@@ -33,10 +40,9 @@ const document = {
   mimeType: 'application/pdf',
 };
 const action = (page: Page) =>
-  page.getByRole('button', {
-    name: `Recognize text (OCR) ${sourceTitle}`,
-    exact: true,
-  });
+  documentAction(page, 'Recognize text (OCR)', sourceTitle);
+const returnFocus = (page: Page) =>
+  actionReturnFocus(page, 'Recognize text (OCR)', sourceTitle);
 const dialog = (page: Page) =>
   page.getByRole('dialog', { name: 'Recognized text (OCR)', exact: true });
 const ownedWorkers = (page: Page) =>
@@ -260,7 +266,7 @@ async function setup(
 }
 
 async function open(page: Page, selectedPage = 1) {
-  await action(page).click();
+  await clickDocumentAction(page, 'Recognize text (OCR)', sourceTitle);
   await expect(dialog(page)).toBeVisible();
   await dialog(page)
     .getByLabel('Page number', { exact: true })
@@ -282,6 +288,7 @@ test('explicit selected-page OCR recognizes only scanned page two with local sou
   test.setTimeout(90_000);
   const api = await setup(page);
   expect(api.reads).toEqual([]);
+  await openDocument(page, sourceTitle);
   await action(page).focus();
   await page.keyboard.press('Enter');
   await expect(dialog(page)).toContainText(sourceTitle);
@@ -337,7 +344,8 @@ test('explicit selected-page OCR recognizes only scanned page two with local sou
   await dialog(page)
     .getByRole('button', { name: 'Close dialog', exact: true })
     .click();
-  await expect(action(page)).toBeFocused();
+  await expect(returnFocus(page)).toBeFocused();
+  await openDocument(page, sourceTitle);
   for (const prefix of ['Preview', 'Download', 'Extract text'])
     await expect(
       page.getByRole('button', {
@@ -416,6 +424,7 @@ for (const kind of ['corrupt', 'encrypted', 'too many pages'] as const) {
     await dialog(page)
       .getByRole('button', { name: 'Close dialog', exact: true })
       .click();
+    await openDocument(page, sourceTitle);
     await expect(
       page.getByRole('button', { name: `Preview ${sourceTitle}`, exact: true }),
     ).toBeEnabled();
@@ -432,7 +441,7 @@ test('export-only PDF keeps download and cannot initiate either text operation',
   page,
 }) => {
   const api = await setup(page, { canView: false });
-  await expect(action(page)).toHaveCount(0);
+  await expectNoDocumentAction(page, 'Recognize text (OCR)', sourceTitle);
   await expect(
     page.getByRole('button', {
       name: `Extract text ${sourceTitle}`,
@@ -486,7 +495,7 @@ test('cancel during source acquisition ignores late bytes and restores action fo
     .click();
   api.release();
   await expect(dialog(page)).toHaveCount(0);
-  await expect(action(page)).toBeFocused();
+  await expect(returnFocus(page)).toBeFocused();
   await expect(page.getByText(secondText, { exact: true })).toHaveCount(0);
 });
 
@@ -597,12 +606,12 @@ for (const operation of ['cancel', 'VIEW revoked', 'timeout'] as const) {
         .getByRole('button', { name: 'Cancel OCR', exact: true })
         .click();
       await expect(dialog(page)).toHaveCount(0);
-      await expect(action(page)).toBeFocused();
+      await expect(returnFocus(page)).toBeFocused();
     } else if (operation === 'VIEW revoked') {
       api.revoke();
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
       await expect(dialog(page)).toHaveCount(0);
-      await expect(action(page)).toHaveCount(0);
+      await expectNoDocumentAction(page, 'Recognize text (OCR)', sourceTitle);
     } else {
       await page.clock.fastForward(60_001);
       await expect(dialog(page)).toContainText(/timed out|timeout/i);
@@ -729,7 +738,7 @@ for (const operation of ['cancel', 'timeout'] as const) {
         .getByRole('button', { name: 'Cancel OCR', exact: true })
         .click();
       await expect(dialog(page)).toHaveCount(0);
-      await expect(action(page)).toBeFocused();
+      await expect(returnFocus(page)).toBeFocused();
     } else {
       await page.clock.fastForward(60_001);
       await expect(dialog(page)).toContainText(/timed out|timeout/i);
@@ -835,7 +844,7 @@ for (const loss of [
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await expect(dialog(page)).toHaveCount(0);
     api.release();
-    await expect(action(page)).toHaveCount(0);
+    await expectNoDocumentAction(page, 'Recognize text (OCR)', sourceTitle);
     await expect(page.getByText(firstText, { exact: true })).toHaveCount(0);
   });
 }
@@ -854,7 +863,7 @@ test('revalidation hides completed page text, then lost VIEW clears it', async (
   api.revoke();
   api.releasePatients();
   await expect(dialog(page)).toHaveCount(0);
-  await expect(action(page)).toHaveCount(0);
+  await expectNoDocumentAction(page, 'Recognize text (OCR)', sourceTitle);
   await expect(page.getByText(secondText, { exact: true })).toHaveCount(0);
 });
 
@@ -953,7 +962,7 @@ for (const theme of ['light', 'dark']) {
       });
     await page.keyboard.press('Escape');
     await expect(dialog(page)).toHaveCount(0);
-    await expect(action(page)).toBeFocused();
+    await expect(returnFocus(page)).toBeFocused();
   });
 }
 
@@ -1046,7 +1055,7 @@ for (const operation of ['cancel', 'timeout', 'VIEW revoked'] as const) {
       await dialog(page)
         .getByRole('button', { name: 'Cancel OCR', exact: true })
         .click();
-      await expect(action(page)).toBeFocused();
+      await expect(returnFocus(page)).toBeFocused();
     } else if (operation === 'timeout') {
       await page.clock.fastForward(60_001);
       await expect(dialog(page)).toContainText(/timed out/i);
@@ -1073,6 +1082,7 @@ for (const theme of ['light', 'dark']) {
         theme,
       );
       await setup(page);
+      await openDocument(page, sourceTitle);
       await action(page).focus();
       await page.keyboard.press('Enter');
       const toggle = dialog(page).getByLabel(
@@ -1098,7 +1108,7 @@ for (const theme of ['light', 'dark']) {
         path: testInfo.outputPath(`range-${theme}-${width}.png`),
       });
       await page.keyboard.press('Escape');
-      await expect(action(page)).toBeFocused();
+      await expect(returnFocus(page)).toBeFocused();
     });
   }
 }
@@ -1273,7 +1283,7 @@ test('range progress tracks completed selected pages and cancellation releases i
     .getByRole('button', { name: 'Cancel OCR', exact: true })
     .click();
   await expect(dialog(page)).toHaveCount(0);
-  await expect(action(page)).toBeFocused();
+  await expect(returnFocus(page)).toBeFocused();
   await expect.poll(() => ownedWorkers(page).length).toBe(0);
   await startRange(page);
   await expect(dialog(page)).toContainText('SYNTHETIC PAGE', {
