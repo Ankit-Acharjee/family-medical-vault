@@ -53,7 +53,7 @@ export function DialogTitle({
   return (
     <DialogPrimitive.Title
       className={cn(
-        'text-xl leading-7 font-semibold text-balance [overflow-wrap:anywhere]',
+        'text-[26px] leading-8 font-normal text-balance [font-family:var(--font-serif-stack)] [overflow-wrap:anywhere]',
         className,
       )}
       {...props}
