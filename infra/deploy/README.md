@@ -34,5 +34,17 @@ Server errors are logged as `http_request` events with a value-free
 `errorKind` (class name or code such as `prisma:P2028`); pool failures as
 `db_pool_error`. No messages, SQL values or records are logged.
 
+Scripts:
+
+- `host-setup.sh` (once, on the VM): Docker, Caddy, iptables 80/443, `/srv/web`,
+  `FMV_DOMAIN` for Caddy. Then create `/etc/fmv/api.env` (600, `KEY=value`, no
+  quotes): server settings with the production `AUTH_ORIGIN`, a fresh
+  `AUTH_SESSION_KEY` and `TRUST_PROXY=1`. Never the migration credential.
+- `deploy.sh ubuntu@<vm-ip>` (from a clean checkout): builds the API image on the
+  VM from `HEAD`, restarts it with rollback to the previous image if the health
+  check fails, then swaps the web bundle and Caddy config.
+- Migrations are not run by the deploy; apply them first as a separately approved
+  step.
+
 Every hosted step (VM, DNS, Supabase redirect URLs, SMTP, deploy) needs explicit
 approval before it runs.
