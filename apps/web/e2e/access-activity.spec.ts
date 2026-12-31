@@ -42,18 +42,20 @@ const allAccess = () =>
     documentLabel,
   }));
 const allChanges = () =>
-  [
-    ['grant', 'grant.created'],
-    ['grant', 'grant.revoked'],
-    ['link-created', 'link.created'],
-    ['link-revoked', 'link.revoked'],
-    ['document-trash', 'document.trashed'],
-    ['document-trash', 'document.restored'],
-    ['processing-consent', 'processing.consent_granted'],
-    ['processing-consent', 'processing.consent_withdrawn'],
-    ['emergency-qr', 'emergency.published'],
-    ['emergency-qr', 'emergency.revoked'],
-  ].map(([source, kind], i) => ({
+  (
+    [
+      ['grant', 'grant.created'],
+      ['grant', 'grant.revoked'],
+      ['link-created', 'link.created'],
+      ['link-revoked', 'link.revoked'],
+      ['document-trash', 'document.trashed'],
+      ['document-trash', 'document.restored'],
+      ['processing-consent', 'processing.consent_granted'],
+      ['processing-consent', 'processing.consent_withdrawn'],
+      ['emergency-qr', 'emergency.published'],
+      ['emergency-qr', 'emergency.revoked'],
+    ] as const
+  ).map(([source, kind], i) => ({
     id: eventId(100 + i),
     source,
     kind,
