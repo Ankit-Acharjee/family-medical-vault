@@ -21,9 +21,10 @@ rev="$1"
 home="$(getent passwd "${SUDO_USER:-ubuntu}" | cut -d: -f6)"
 docker build -q -t "fmv-api:$rev" -f "$home/fmv-src/apps/server/Dockerfile" "$home/fmv-src"
 
+mem="$(awk '/MemTotal/{print ($2 < 2000000) ? "640m" : "1g"}' /proc/meminfo)"
 start() {
   docker run -d --name fmv-api --restart unless-stopped --read-only --tmpfs /tmp \
-    --memory 1g -p 127.0.0.1:3000:3000 --env-file /etc/fmv/api.env "$1" >/dev/null
+    --memory "$mem" -p 127.0.0.1:3000:3000 --env-file /etc/fmv/api.env "$1" >/dev/null
 }
 healthy() {
   for _ in $(seq 45); do

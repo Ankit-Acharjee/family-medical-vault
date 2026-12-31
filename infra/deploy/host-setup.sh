@@ -7,6 +7,10 @@ for v in v4 v6; do
   echo "iptables-persistent iptables-persistent/autosave_$v boolean true" | debconf-set-selections
 done
 
+if [ ! -e /swapfile ] && [ "$(awk '/MemTotal/{print $2}' /proc/meminfo)" -lt 4000000 ]; then
+  fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+  echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
 apt-get update
 apt-get install -y --no-install-recommends docker.io curl gnupg ca-certificates iptables-persistent
 curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key |
