@@ -3,6 +3,7 @@ import { measurementKey } from '@fmv/contracts';
 import { Button } from '../../components/ui/button';
 import { reportedChronology } from './reported-chronology';
 import { SummaryLabRecord, SummaryManualRecord } from './SummaryObservation';
+import { friendlyDay } from '../../lib/utils';
 export function SummaryChronology({
   value,
   enabled,
@@ -63,7 +64,7 @@ export function SummaryChronology({
               className="min-w-0 border-l-2 border-border pl-3 sm:pl-4"
             >
               <h3 className="mb-3 text-sm font-semibold tabular-nums">
-                <time dateTime={day.date}>{day.date}</time>
+                <time dateTime={day.date}>{friendlyDay(day.date)}</time>
               </h3>
               <ul className="space-y-3">
                 {day.observations.map((o) => (

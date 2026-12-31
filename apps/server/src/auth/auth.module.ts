@@ -18,6 +18,8 @@ import { GroundedSummaryService } from '../summaries/grounded-summary.service.js
 import { GroundedSummaryController } from '../summaries/grounded-summary.controller.js';
 import { MedicationReconciliationService } from '../medications/medication-reconciliation.service.js';
 import { MedicationReconciliationController } from '../medications/medication-reconciliation.controller.js';
+import { ReviewQueueService } from '../documents/review-queue.service.js';
+import { ReviewQueueController } from '../documents/review-queue.controller.js';
 import { Module } from '@nestjs/common';
 import type { DynamicModule } from '@nestjs/common';
 import { authConfig } from './auth.config.js';
@@ -170,6 +172,7 @@ class DisabledAccessStore extends AccessStore {
     EmergencyProfileController,
     ProfileActivationController,
     ActivationClaimController,
+    ReviewQueueController,
   ],
   providers: [
     {
@@ -221,6 +224,11 @@ class DisabledAccessStore extends AccessStore {
           manual,
           medications,
         ),
+    },
+    {
+      provide: ReviewQueueService,
+      useFactory: () =>
+        new ReviewQueueService(authConfig()?.databaseUrl ?? null),
     },
     AuthBoundaryGuard,
     {

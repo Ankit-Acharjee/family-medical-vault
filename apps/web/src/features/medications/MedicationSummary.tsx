@@ -1,10 +1,13 @@
 import type { MedicationReconciliationView } from '@fmv/contracts';
+import { friendlyDay } from '../../lib/utils';
 export function MedicationSummary({
   record,
   details = false,
+  plain = false,
 }: {
   record: MedicationReconciliationView;
   details?: boolean;
+  plain?: boolean;
 }) {
   const { entry, sourceState } = record;
   const fields = [
@@ -22,8 +25,8 @@ export function MedicationSummary({
       <div>
         <p className="text-xs font-medium text-muted-foreground">
           Owner-recorded ·{' '}
-          {entry.recordedStatus === 'current' ? 'Current' : 'Historical'} ·
-          Revision {entry.revision}
+          {entry.recordedStatus === 'current' ? 'Current' : 'Historical'}
+          {plain ? '' : ` · Revision ${entry.revision}`}
         </p>
         <h3 className="mt-1 text-base font-semibold">
           {entry.fields.medication}
@@ -50,7 +53,22 @@ export function MedicationSummary({
             </div>
           ))}
       </dl>
-      {details && (
+      {details && plain && (
+        <div className="space-y-1 border-t border-border pt-3 text-xs text-muted-foreground">
+          <p>
+            Saved on{' '}
+            <time dateTime={entry.recordedAt}>
+              {friendlyDay(entry.recordedAt)}
+            </time>
+          </p>
+          <p>
+            {sourceState === 'current-source'
+              ? 'Matches the saved report.'
+              : 'The report changed since this was saved. Check it again.'}
+          </p>
+        </div>
+      )}
+      {details && !plain && (
         <div className="space-y-1 border-t border-border pt-3 text-xs text-muted-foreground">
           <p>
             Recorded:{' '}

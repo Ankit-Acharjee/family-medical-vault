@@ -1,9 +1,11 @@
+import { useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { isTemporaryLinksList } from '@fmv/contracts';
 import type {
   FamilyAccessResult,
   MeasurementOption,
   PatientSummary,
+  ReviewQueuePage,
   TemporaryLinksList,
 } from '@fmv/contracts';
 import { Button } from '../ui/button';
@@ -14,6 +16,8 @@ import { validList as isFamilyAccessResult } from '../../features/access';
 import type { DocumentOpenRequest } from '../../features/documents/document-results';
 import { RecentDocuments, useVisibleDocuments } from './RecentDocuments';
 import type { VisibleDocuments } from './RecentDocuments';
+import { ReviewQueueDialog } from '../../features/review/ReviewQueueDialog';
+import { isQueueFor, reviewQueuePath } from '../../features/review/api';
 
 const DAY = 86_400_000;
 const ignoreDenied = () => undefined;
@@ -77,7 +81,20 @@ function TodayPanel({ patient }: { patient: PatientSummary }) {
         Date.parse(link.expiresAt) - now <= 7 * DAY,
     )
     .sort((a, b) => Date.parse(a.expiresAt) - Date.parse(b.expiresAt));
-  const count = ending.length;
+  const resource = useManualResource(
+    owner ? reviewQueuePath(patient.id) : null,
+    isQueueFor(patient.id),
+    ignoreDenied,
+  );
+  // Keep the last page on screen while it refreshes so focus has somewhere to return.
+  const [known, setKnown] = useState<ReviewQueuePage | null>(null);
+  if (resource.value && resource.value !== known) setKnown(resource.value);
+  if (!resource.value && resource.phase !== 'loading' && known) setKnown(null);
+  const queue = { ...resource, value: resource.value ?? known };
+  const [reviewing, setReviewing] = useState(false);
+  const reviewTrigger = useRef<HTMLButtonElement | null>(null);
+  const toCheck = queue.value?.total ?? 0;
+  const count = ending.length + (toCheck > 0 ? 1 : 0);
   const checked = owner && links.phase === 'ready';
   const heading =
     count > 0
@@ -109,6 +126,25 @@ function TodayPanel({ patient }: { patient: PatientSummary }) {
         </div>
       </div>
       <ul>
+        {toCheck > 0 && (
+          <li>
+            <button
+              type="button"
+              ref={reviewTrigger}
+              className="today-row"
+              onClick={() => setReviewing(true)}
+            >
+              <span>
+                <span className="today-row__title">Needs your check</span>
+                <span className="today-row__note">
+                  {toCheck} {toCheck === 1 ? 'report has' : 'reports have'}{' '}
+                  values to check
+                </span>
+              </span>
+              <ChevronRight size={16} aria-hidden="true" />
+            </button>
+          </li>
+        )}
         {ending.map((link) => (
           <li key={link.id}>
             <a className="today-row" href="#documents">
@@ -143,6 +179,17 @@ function TodayPanel({ patient }: { patient: PatientSummary }) {
           </a>
         </li>
       </ul>
+      {reviewing && (
+        <ReviewQueueDialog
+          patient={patient}
+          queue={queue}
+          onClose={() => {
+            setReviewing(false);
+            queue.reload();
+            window.setTimeout(() => reviewTrigger.current?.focus(), 0);
+          }}
+        />
+      )}
     </section>
   );
 }

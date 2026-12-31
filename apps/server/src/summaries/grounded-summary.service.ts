@@ -127,7 +127,7 @@ export class GroundedSummaryService implements OnModuleDestroy {
     await this.authorize(db, principal, p, [], exporting);
     const laboratory =
       request.scope === 'patient' || request.scope === 'laboratory'
-        ? await readMeasurementWorkspace(db, principal, p)
+        ? await readMeasurementWorkspace(db, principal, p, request.period)
         : {
             patientId: p,
             canConfirm: false,
@@ -139,7 +139,13 @@ export class GroundedSummaryService implements OnModuleDestroy {
           };
     const manual =
       request.scope === 'patient' || request.scope === 'manual'
-        ? await this.manual.readPageInTransaction(db, principal, p)
+        ? await this.manual.readPageInTransaction(
+            db,
+            principal,
+            p,
+            {},
+            request.period,
+          )
         : {
             patientId: p,
             canWrite: false,

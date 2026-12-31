@@ -35,6 +35,7 @@ import {
 } from './DocumentBrowserControls';
 import type { BrowseFilters } from './DocumentBrowserControls';
 import { DocumentSearchNotice } from './DocumentSearchNotice';
+import { DocumentStatusBadge } from './DocumentStatusBadge';
 import {
   DocumentDetailsDialog,
   DocumentDetailsSummary,
@@ -1174,11 +1175,17 @@ export function DocumentsPanel({
                                 else rowButtons.current.delete(doc.id);
                               }}
                               aria-label={`Open ${doc.title}`}
-                              aria-describedby={
+                              aria-describedby={[
+                                `doc-meta-${doc.id}`,
+                                doc.canView && doc.status
+                                  ? `doc-status-${doc.id}`
+                                  : '',
                                 doc.canView && search.documentIds.has(doc.id)
-                                  ? `doc-meta-${doc.id} doc-badge-${doc.id}`
-                                  : `doc-meta-${doc.id}`
-                              }
+                                  ? `doc-badge-${doc.id}`
+                                  : '',
+                              ]
+                                .filter(Boolean)
+                                .join(' ')}
                               aria-pressed={
                                 phone
                                   ? undefined
@@ -1221,6 +1228,12 @@ export function DocumentsPanel({
                                     ? ' · Export only'
                                     : ''}
                                 </span>
+                                {doc.canView && doc.status ? (
+                                  <DocumentStatusBadge
+                                    id={`doc-status-${doc.id}`}
+                                    status={doc.status}
+                                  />
+                                ) : null}
                                 {doc.canView &&
                                 search.documentIds.has(doc.id) ? (
                                   <span

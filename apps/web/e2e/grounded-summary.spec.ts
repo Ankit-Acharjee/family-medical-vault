@@ -322,7 +322,7 @@ async function period(p: Page) {
     .fill('2024-02-29');
   await dialog(p).getByRole('button', { name: 'Apply summary scope' }).click();
   await expect(dialog(p)).toContainText(
-    'Reported-date period: 2024-02-29 through 2024-02-29',
+    /Showing results dated (29 Feb 2024|Feb 29, 2024) – (29 Feb 2024|Feb 29, 2024)\./,
   );
 }
 test('summary keeps qualifiers, unknown dates, manual offsets, medication snapshot and source navigation', async ({
@@ -332,13 +332,16 @@ test('summary keeps qualifiers, unknown dates, manual offsets, medication snapsh
   await open(page);
   await period(page);
   await expect(dialog(page)).toContainText('<0.123456789012345678901');
+  await expect(dialog(page)).toContainText('Results without a clear date');
   await expect(dialog(page)).toContainText(
-    'Unknown or imprecise collection dates',
+    /(29 Feb 2024|Feb 29, 2024), 00:30 \(UTC\+14:00\)/,
   );
-  await expect(dialog(page)).toContainText('2024-02-29T00:30:00+14:00');
   await expect(dialog(page)).toContainText('100.00000000000001');
   await expect(dialog(page)).toContainText(
-    'does not reconstruct treatment during the requested period',
+    'This is your current medicine list, not what you were taking during these dates.',
+  );
+  expect(await dialog(page).textContent()).not.toMatch(
+    /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}|\brevision\b/i,
   );
   const labs = dialog(page).getByRole('region', {
     name: 'Summary laboratory results',
@@ -409,10 +412,8 @@ test('filter validation, scope selection and reset retain empty/unknown distinct
   ).toHaveCount(0);
   f.mode('empty');
   await dialog(page).getByRole('button', { name: 'Reset scope' }).click();
-  await expect(dialog(page)).toContainText(
-    'No dated results in the available window.',
-  );
-  await expect(dialog(page)).toContainText('No active user-reported readings');
+  await expect(dialog(page)).toContainText('No dated results yet.');
+  await expect(dialog(page)).toContainText('No readings yet.');
   await expect(dialog(page)).toContainText('does not establish absence');
   await expect(
     dialog(page).getByLabel('From reported date', { exact: true }),
@@ -536,10 +537,12 @@ test('reported-date view groups sources without clinical episodes and leaves med
   });
   await expect(region).toContainText('does not establish a common encounter');
   await expect(region.locator('ol > li > h3 time')).toHaveText([
-    '2026-11-17',
-    '2024-02-29',
+    /17 Nov 2026|Nov 17, 2026/,
+    /29 Feb 2024|Feb 29, 2024/,
   ]);
-  await expect(region).toContainText('2024-02-29T00:30:00+14:00');
+  await expect(region).toContainText(
+    /(29 Feb 2024|Feb 29, 2024), 00:30 \(UTC\+14:00\)/,
+  );
   await expect(region).not.toContainText('SYNTHETIC medication');
   await expect(
     dialog(page).getByRole('region', { name: 'Summary medication snapshot' }),
@@ -573,7 +576,9 @@ test('date view respects period/scope changes, retains arrangement on revalidati
   const region = dialog(page).getByRole('region', {
     name: 'Reported-date chronology',
   });
-  await expect(region.locator('ol > li > h3 time')).toHaveText(['2024-02-29']);
+  await expect(region.locator('ol > li > h3 time')).toHaveText([
+    /29 Feb 2024|Feb 29, 2024/,
+  ]);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(region).toContainText('Observations by reported date');
   await expect(

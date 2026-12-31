@@ -63,6 +63,7 @@ export type DocumentSummary = {
   canExport: boolean;
   // Present only with current View authority and saved details.
   details?: DocumentDetails;
+  status?: DocumentReviewStatus;
 };
 export type DocumentsResult = {
   documents: DocumentSummary[];
@@ -167,3 +168,5 @@ export * from './emergency-qr.js';
 export * from './managed-profiles.js';
 export * from './profile-activation.js';
 export * from './access-activity.js';
+export * from './review-queue.js';
+import type { DocumentReviewStatus } from './review-queue.js';

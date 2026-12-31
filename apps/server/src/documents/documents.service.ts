@@ -17,6 +17,7 @@ import type {
   UploadResult,
   TrashDocumentsResult,
   DocumentSearchResult,
+  DocumentReviewStatus,
 } from '@fmv/contracts';
 import { isDocumentSearchInput } from '@fmv/contracts';
 import { PermissionService, isUuid } from '../access/permission.service.js';
@@ -92,9 +93,14 @@ export class DocumentsService {
     if (!this.permitted(s)) throw new NotFoundException();
     let rows: ListedDocument[];
     let categories: { id: string; name: string }[];
+    let statuses: Map<string, DocumentReviewStatus>;
     try {
       rows = await this.store.list(patientId);
       categories = await this.store.categories();
+      statuses = await this.store.reviewStatuses(
+        patientId,
+        this.viewable(rows, s, categories),
+      );
     } catch {
       throw new ServiceUnavailableException();
     }
@@ -107,7 +113,11 @@ export class DocumentsService {
         (r) => !r.deletedAt && r.patientId === patientId && r.state === 'ready',
       )
       .map((r) => this.summary(r, current, categories))
-      .filter((r) => r.canView || r.canExport);
+      .filter((r) => r.canView || r.canExport)
+      .map((r) => {
+        const status = r.canView ? statuses.get(r.id) : undefined;
+        return status ? { ...r, status } : r;
+      });
     return { documents, storageReady: this.objects.ready };
   }
   async relatedDocuments(
@@ -219,6 +229,17 @@ export class DocumentsService {
       if (error instanceof NotFoundException) throw error;
       throw new ServiceUnavailableException();
     }
+  }
+  private viewable(
+    rows: (IntakeRecord & { displayTitle?: string | null })[],
+    s: AccessSnapshot,
+    categories: { id: string; name: string }[],
+  ) {
+    return rows
+      .filter((r) => !r.deletedAt && r.state === 'ready')
+      .map((r) => this.summary(r, s, categories))
+      .filter((r) => r.canView)
+      .map((r) => r.id);
   }
   private summary(
     r: ListedDocument,

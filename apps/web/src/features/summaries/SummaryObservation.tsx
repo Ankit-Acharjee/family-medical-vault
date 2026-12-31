@@ -5,6 +5,7 @@ import type {
 } from '@fmv/contracts';
 import { MeasurementDetails } from '../measurements/MeasurementDetails';
 import { ReadingSummary } from '../manual-readings/ReadingSummary';
+import { friendlyDay } from '../../lib/utils';
 export function SummaryLabRecord({
   row,
   source,
@@ -27,9 +28,11 @@ export function SummaryLabRecord({
         {row.measurement.fields.result}{' '}
         {row.measurement.fields.unit ?? '(unit unknown)'}
         <span className="mt-1 block text-muted-foreground">
-          Owner-confirmed ·{' '}
-          {row.measurement.fields.date ?? 'Collection date unknown'} ·{' '}
-          {row.title}
+          Checked ·{' '}
+          {row.measurement.collectionDate.kind === 'day'
+            ? friendlyDay(row.measurement.collectionDate.isoDate)
+            : (row.measurement.fields.date ?? 'Collection date unknown')}{' '}
+          · {row.title}
         </span>
       </summary>
       <MeasurementDetails
@@ -45,15 +48,7 @@ export function SummaryLabRecord({
 export function SummaryManualRecord({ entry }: { entry: ManualReadingEntry }) {
   return (
     <div className="min-w-0 rounded-xl border border-border p-4">
-      <ReadingSummary entry={entry} />
-      <details className="mt-2 text-xs text-muted-foreground">
-        <summary className="min-h-11 cursor-pointer content-center rounded-sm focus-visible:outline-2 focus-visible:outline-ring">
-          Reading reference
-        </summary>
-        <p>
-          {entry.readingId} · revision {entry.revision}
-        </p>
-      </details>
+      <ReadingSummary entry={entry} plain />
     </div>
   );
 }

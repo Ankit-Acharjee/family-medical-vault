@@ -22,6 +22,7 @@ import type {
   ManualReadingsPage,
   SaveManualReading,
   WithdrawManualReading,
+  SummaryPeriod,
 } from '@fmv/contracts';
 import { PrismaClient } from '../generated/prisma/client.js';
 import {
@@ -138,6 +139,7 @@ export class ManualReadingsService implements OnModuleDestroy {
     principal: Principal,
     p: string,
     query: unknown = {},
+    period: SummaryPeriod | null = null,
   ) {
     const actor = await this.auth(db, principal, p);
     if (
@@ -163,7 +165,7 @@ export class ManualReadingsService implements OnModuleDestroy {
       id = cursor?.readingId ?? '00000000-0000-4000-8000-000000000000';
     const rows = await db.$queryRaw<
       Row[]
-    >`WITH latest AS(SELECT DISTINCT ON(reading_id) id,reading_id AS "readingId",patient_id AS "patientId",revision,action,request_id AS "requestId",payload_hash AS "payloadHash",actor_account_id AS "actorAccountId",reading,recorded_at AS "recordedAt" FROM fmv.manual_measurements WHERE patient_id=${p}::uuid ORDER BY reading_id,revision DESC) SELECT * FROM latest WHERE (${cursor === null} OR ("recordedAt","readingId")<(${stamp}::timestamptz,${id}::uuid)) ORDER BY "recordedAt" DESC,"readingId" DESC LIMIT 21`;
+    >`WITH latest AS(SELECT DISTINCT ON(reading_id) id,reading_id AS "readingId",patient_id AS "patientId",revision,action,request_id AS "requestId",payload_hash AS "payloadHash",actor_account_id AS "actorAccountId",reading,recorded_at AS "recordedAt" FROM fmv.manual_measurements WHERE patient_id=${p}::uuid ORDER BY reading_id,revision DESC) SELECT * FROM latest WHERE (${period === null} OR (action<>'withdrawal' AND left(reading->>'observedAt',10) BETWEEN ${period?.fromDate ?? ''} AND ${period?.toDate ?? ''})) AND (${cursor === null} OR ("recordedAt","readingId")<(${stamp}::timestamptz,${id}::uuid)) ORDER BY "recordedAt" DESC,"readingId" DESC LIMIT 21`;
     const visible = rows.slice(0, 20),
       last = visible.at(-1);
     const result: ManualReadingsPage = {

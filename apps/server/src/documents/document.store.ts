@@ -74,11 +74,13 @@ import { readMetadata, saveMetadata } from './metadata.store.js';
 import { searchExtractions } from './extraction-search.store.js';
 import type {
   DocumentDetails,
+  DocumentReviewStatus,
   SaveDocumentDetails,
   SaveDocumentDetailsResult,
 } from '@fmv/contracts';
 import { detailsFromRow, detailsSelect, saveDetails } from './details.store.js';
 import type { DetailsColumns } from './details.store.js';
+import { readReviewStatuses } from './review-backlog.store.js';
 
 export type ExtractionSource = {
   documentId: string;
@@ -109,6 +111,13 @@ export type ListedDocument = IntakeRecord & {
 };
 export type TrashChangeResult = 'changed' | 'unchanged' | 'missing' | 'expired';
 export abstract class DocumentStore {
+  // Optional so lightweight stores report no badges instead of guessing.
+  reviewStatuses(
+    ...args: [patientId: string, documentIds: string[]]
+  ): Promise<Map<string, DocumentReviewStatus>> {
+    void args;
+    return Promise.resolve(new Map());
+  }
   abstract readRelatedDocuments(
     p: string,
     d: string,
@@ -528,6 +537,9 @@ export class PrismaDocumentStore
         }),
       }),
     );
+  }
+  override reviewStatuses(patientId: string, documentIds: string[]) {
+    return readReviewStatuses(this.db, patientId, documentIds);
   }
   async listTrash(patientId: string) {
     return this.db.$queryRawUnsafe<

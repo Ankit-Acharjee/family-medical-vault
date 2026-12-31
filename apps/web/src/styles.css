@@ -1244,6 +1244,102 @@ h1 {
   font-size: 14px;
   line-height: 22px;
 }
+.doc-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  justify-self: start;
+  width: fit-content;
+  margin-top: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--fmv-border);
+  color: var(--fmv-text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+}
+.doc-status[data-status='needsReview'] {
+  border-color: color-mix(in srgb, var(--fmv-warning) 32%, transparent);
+  background: var(--fmv-warning-soft);
+  color: var(--fmv-warning-text);
+}
+.doc-status[data-status='reviewed'] {
+  border-color: color-mix(in srgb, var(--fmv-success) 32%, transparent);
+  background: var(--fmv-success-soft);
+  color: var(--fmv-success-text);
+}
+.review-list {
+  display: grid;
+  gap: 10px;
+}
+.review-card {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  min-height: 44px;
+  padding: 14px 16px;
+  border: 1px solid var(--fmv-border);
+  border-radius: 14px;
+  background: var(--fmv-surface);
+  color: var(--fmv-text);
+  text-align: left;
+}
+.review-card:hover {
+  background: var(--fmv-surface-hover);
+}
+.review-card:focus-visible,
+.review-step-title:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.review-card__title,
+.review-step-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.review-step-title {
+  font-size: 18px;
+  line-height: 26px;
+}
+.review-card__meta {
+  color: var(--fmv-text-secondary);
+  font-size: 13px;
+}
+.review-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+.review-chip {
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--fmv-warning) 32%, transparent);
+  background: var(--fmv-warning-soft);
+  color: var(--fmv-warning-text);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+}
+.review-step-bar,
+.review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.review-actions {
+  justify-content: flex-start;
+}
+.review-evidence {
+  padding: 10px 12px;
+  border-left: 3px solid var(--fmv-border);
+  color: var(--fmv-text-secondary);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
 .item-row__badge {
   justify-self: start;
   width: fit-content;

@@ -12,6 +12,7 @@ import type {
   MeasurementWorkspace,
   MeasurementComparisonMember,
   DocumentMimeType,
+  SummaryPeriod,
 } from '@fmv/contracts';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { Principal } from '../identity/person.store.js';
@@ -105,6 +106,7 @@ export async function readMeasurementWorkspace(
   db: Tx,
   principal: Principal,
   p: string,
+  period: SummaryPeriod | null = null,
 ): Promise<MeasurementWorkspace> {
   const permissions = new PermissionService(new TransactionAccessStore(db));
   const initial = await permissions.snapshot(principal, p);
@@ -126,9 +128,33 @@ export async function readMeasurementWorkspace(
     g.scope.kind === 'document' ? [g.scope.documentId] : [],
   );
   // Only source pointers are read before locking/authorizing actual resources.
-  const candidateIds = await db.$queryRaw<
-    { id: string }[]
-  >`SELECT d.id FROM fmv.documents d JOIN fmv.document_extractions e ON e.document_id=d.id AND e.patient_id=d.patient_id AND e.source_sha256=d.sha256 AND e.lifecycle_version=d.extraction_lifecycle JOIN LATERAL(SELECT revision,source_revision,source_sha256,lifecycle_version,items FROM fmv.document_clinical_reviews WHERE document_id=d.id AND patient_id=d.patient_id ORDER BY revision DESC LIMIT 1) r ON r.source_revision=e.revision AND r.source_sha256=d.sha256 AND r.lifecycle_version=d.extraction_lifecycle WHERE d.patient_id=${p}::uuid AND d.state='ready' AND d.deleted_at IS NULL AND jsonb_array_length(r.items)>0 AND (${all} OR d.category_id=ANY(${categories}::uuid[]) OR d.id=ANY(${documents}::uuid[])) ORDER BY d.created_at DESC,d.id ASC LIMIT 26`;
+  const recent = period
+    ? []
+    : await db.$queryRaw<
+        { id: string }[]
+      >`SELECT d.id FROM fmv.documents d JOIN fmv.document_extractions e ON e.document_id=d.id AND e.patient_id=d.patient_id AND e.source_sha256=d.sha256 AND e.lifecycle_version=d.extraction_lifecycle JOIN LATERAL(SELECT revision,source_revision,source_sha256,lifecycle_version,items FROM fmv.document_clinical_reviews WHERE document_id=d.id AND patient_id=d.patient_id ORDER BY revision DESC LIMIT 1) r ON r.source_revision=e.revision AND r.source_sha256=d.sha256 AND r.lifecycle_version=d.extraction_lifecycle WHERE d.patient_id=${p}::uuid AND d.state='ready' AND d.deleted_at IS NULL AND jsonb_array_length(r.items)>0 AND (${all} OR d.category_id=ANY(${categories}::uuid[]) OR d.id=ANY(${documents}::uuid[])) ORDER BY d.created_at DESC,d.id ASC LIMIT 26`;
+  // SUM-01: a period selects reports by reviewed in-range date, not upload recency.
+  const dated = period
+    ? await db.$queryRaw<
+        { id: string }[]
+      >`SELECT d.id FROM fmv.documents d JOIN fmv.document_extractions e ON e.document_id=d.id AND e.patient_id=d.patient_id AND e.source_sha256=d.sha256 AND e.lifecycle_version=d.extraction_lifecycle JOIN LATERAL(SELECT revision,source_revision,source_sha256,lifecycle_version,items FROM fmv.document_clinical_reviews WHERE document_id=d.id AND patient_id=d.patient_id ORDER BY revision DESC LIMIT 1) r ON r.source_revision=e.revision AND r.source_sha256=d.sha256 AND r.lifecycle_version=d.extraction_lifecycle CROSS JOIN LATERAL(SELECT max(i->'fields'->>'date') AS latest FROM jsonb_array_elements(r.items) i WHERE i->'fields'->>'date' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' AND i->'fields'->>'date' BETWEEN ${period.fromDate} AND ${period.toDate}) x WHERE d.patient_id=${p}::uuid AND d.state='ready' AND d.deleted_at IS NULL AND x.latest IS NOT NULL AND (${all} OR d.category_id=ANY(${categories}::uuid[]) OR d.id=ANY(${documents}::uuid[])) ORDER BY x.latest DESC,d.id ASC LIMIT 26`
+    : [];
+  const undated = period
+    ? await db.$queryRaw<
+        { id: string }[]
+      >`SELECT d.id FROM fmv.documents d JOIN fmv.document_extractions e ON e.document_id=d.id AND e.patient_id=d.patient_id AND e.source_sha256=d.sha256 AND e.lifecycle_version=d.extraction_lifecycle JOIN LATERAL(SELECT revision,source_revision,source_sha256,lifecycle_version,items FROM fmv.document_clinical_reviews WHERE document_id=d.id AND patient_id=d.patient_id ORDER BY revision DESC LIMIT 1) r ON r.source_revision=e.revision AND r.source_sha256=d.sha256 AND r.lifecycle_version=d.extraction_lifecycle WHERE d.patient_id=${p}::uuid AND d.state='ready' AND d.deleted_at IS NULL AND EXISTS(SELECT 1 FROM jsonb_array_elements(r.items) i WHERE COALESCE(i->'fields'->>'date','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$') AND (${all} OR d.category_id=ANY(${categories}::uuid[]) OR d.id=ANY(${documents}::uuid[])) ORDER BY d.created_at DESC,d.id ASC LIMIT 6`
+    : [];
+  const candidateIds = period
+    ? [
+        ...new Map(
+          [...dated.slice(0, 25), ...undated.slice(0, 5)].map((r) => [r.id, r]),
+        ).values(),
+      ]
+    : recent;
+  const take = period ? candidateIds.length : 25;
+  const pointerLimited = period
+    ? dated.length > 25 || undated.length > 5
+    : recent.length > 25;
   const sets = await db.$queryRaw<
     SetRow[]
   >`WITH latest AS(SELECT DISTINCT ON(set_id) set_id AS "setId",revision,action,members,recorded_at AS "recordedAt" FROM fmv.measurement_comparisons WHERE patient_id=${p}::uuid ORDER BY set_id,revision DESC) SELECT * FROM latest c WHERE NOT EXISTS(SELECT 1 FROM jsonb_array_elements(c.members) m LEFT JOIN fmv.documents d ON d.id=(m->>'documentId')::uuid AND d.patient_id=${p}::uuid WHERE d.id IS NULL OR d.state<>'ready' OR d.deleted_at IS NOT NULL OR NOT(${all} OR d.category_id=ANY(${categories}::uuid[]) OR d.id=ANY(${documents}::uuid[]))) ORDER BY "recordedAt" DESC,"setId" ASC LIMIT 11`;
@@ -190,7 +216,7 @@ export async function readMeasurementWorkspace(
     patientId: p,
     canConfirm: owner,
     measurements: [],
-    measurementsLimited: candidateIds.length > 25,
+    measurementsLimited: pointerLimited,
     comparisons: [],
     comparisonsLimited: sets.length > 10,
     sources: [],
@@ -202,10 +228,17 @@ export async function readMeasurementWorkspace(
     const v = row && review(row);
     if (!row || !v?.snapshot?.items.length)
       throw new ServiceUnavailableException();
-    if (index === 25) continue;
+    if (index >= take) continue;
     const projected = projectConfirmedMeasurements(p, id, v);
     if (!projected.length) throw new ServiceUnavailableException();
     for (const measurement of projected) {
+      if (
+        period &&
+        measurement.collectionDate.kind === 'day' &&
+        (measurement.collectionDate.isoDate < period.fromDate ||
+          measurement.collectionDate.isoDate > period.toDate)
+      )
+        continue;
       optionCount++;
       if (result.measurements.length < 50) {
         result.measurements.push({

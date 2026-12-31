@@ -136,8 +136,18 @@
   border-top: 1px solid var(--fmv-panel-line);
   color: var(--fmv-panel-text);
 }
-a.today-row:hover {
+a.today-row:hover,
+button.today-row:hover {
   background: rgb(255 255 255 / 4%);
+}
+button.today-row {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--fmv-panel-line);
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 .today-row > span {
   display: grid;

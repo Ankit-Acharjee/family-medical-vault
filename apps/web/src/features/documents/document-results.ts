@@ -1,4 +1,8 @@
-import { documentMimeTypes, isDocumentDetails } from '@fmv/contracts';
+import {
+  documentMimeTypes,
+  isDocumentDetails,
+  isDocumentReviewStatus,
+} from '@fmv/contracts';
 import type { DocumentMimeType, DocumentsResult } from '@fmv/contracts';
 
 export type DocumentOpenRequest = {
@@ -46,7 +50,8 @@ export function isDocumentsResult(
       (d.originalTitle !== undefined && typeof d.originalTitle !== 'string') ||
       (d.categoryName !== undefined && typeof d.categoryName !== 'string') ||
       (d.details !== undefined &&
-        (d.canView !== true || !isDocumentDetails(d.details)))
+        (d.canView !== true || !isDocumentDetails(d.details))) ||
+      (d.status !== undefined && !isDocumentReviewStatus(d.status))
     )
       return false;
     ids.add(d.id);

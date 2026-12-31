@@ -4,6 +4,7 @@ import { measurementKey } from '@fmv/contracts';
 import { SummaryLabRecord, SummaryManualRecord } from './SummaryObservation';
 import { SummaryChronology } from './SummaryChronology';
 import { MedicationSummary } from '../medications/MedicationSummary';
+import { friendlyDay } from '../../lib/utils';
 const sectionClass = 'min-w-0 space-y-3 border-t border-border pt-4';
 export function GroundedSummaryContent({
   value,
@@ -34,14 +35,11 @@ export function GroundedSummaryContent({
   return (
     <div className="min-w-0 space-y-5 [overflow-wrap:anywhere]">
       <p className="text-sm text-muted-foreground">
-        Limited record window. Missing fields remain unknown.
+        {value.period
+          ? `Showing results dated ${friendlyDay(value.period.fromDate)} – ${friendlyDay(value.period.toDate)}.`
+          : 'Your most recent results.'}{' '}
+        Anything missing is unknown.
       </p>
-      {value.period && (
-        <p className="text-sm text-muted-foreground">
-          Reported-date period: {value.period.fromDate} through{' '}
-          {value.period.toDate}, inclusive. Undated results remain separate.
-        </p>
-      )}
 
       {arrangement === 'reported-date' && (
         <SummaryChronology
@@ -57,31 +55,30 @@ export function GroundedSummaryContent({
             aria-label="Summary laboratory results"
             className={sectionClass}
           >
-            <h2 className="text-base font-semibold">
-              Owner-confirmed laboratory results
-            </h2>
+            <h2 className="text-base font-semibold">Checked lab results</h2>
             {value.coverage.laboratoryLimited && (
               <p className="text-sm text-muted-foreground">
-                Limited laboratory window; more results exist.
+                {value.period
+                  ? 'There are more results in these dates than fit here. Pick a shorter range to see them all.'
+                  : 'Only your most recent results fit here.'}
               </p>
             )}
             {value.laboratory.dated.length ? (
               value.laboratory.dated.map(lab)
             ) : (
               <p className="text-sm text-muted-foreground">
-                No dated results in the available window
-                {value.period ? ' for this reported-date period' : ''}.
+                {value.period
+                  ? 'No results dated in this range.'
+                  : 'No dated results yet.'}
               </p>
             )}
             <h3 className="pt-2 text-sm font-semibold">
-              Unknown or imprecise collection dates
+              Results without a clear date
             </h3>
             {value.laboratory.undated.length ? (
               value.laboratory.undated.map(lab)
             ) : (
-              <p className="text-sm text-muted-foreground">
-                No undated results in the available window.
-              </p>
+              <p className="text-sm text-muted-foreground">None.</p>
             )}
             <p className="text-xs text-muted-foreground">
               Results remain separate; matching labels do not establish
@@ -96,13 +93,12 @@ export function GroundedSummaryContent({
             aria-label="Summary user-reported readings"
             className={sectionClass}
           >
-            <h2 className="text-base font-semibold">
-              Manual / user-reported readings
-            </h2>
+            <h2 className="text-base font-semibold">Readings you entered</h2>
             {value.coverage.manualLimited && (
               <p className="text-sm text-muted-foreground">
-                More recorded readings exist beyond the latest 20-record window.
-                Older readings may match this period.
+                {value.period
+                  ? 'There are more readings in these dates than fit here. Pick a shorter range to see them all.'
+                  : 'Only your 20 most recent readings fit here.'}
               </p>
             )}
             {value.manual.length ? (
@@ -115,8 +111,9 @@ export function GroundedSummaryContent({
               </ul>
             ) : (
               <p className="text-sm text-muted-foreground">
-                No active user-reported readings in the available window
-                {value.period ? ' for this reported-date period' : ''}.
+                {value.period
+                  ? 'No readings dated in this range.'
+                  : 'No readings yet.'}
               </p>
             )}
             <Button
@@ -134,17 +131,16 @@ export function GroundedSummaryContent({
           aria-label="Summary medication snapshot"
           className={sectionClass}
         >
-          <h2 className="text-base font-semibold">
-            Medication context · current record snapshot
-          </h2>
+          <h2 className="text-base font-semibold">Current medicine list</h2>
           <p className="text-sm text-muted-foreground">
-            Current/historical labels are recorded by the owner. This snapshot
-            does not reconstruct treatment during the requested period or
-            recommend starting or stopping medication.
+            {value.period
+              ? 'This is your current medicine list, not what you were taking during these dates.'
+              : 'This is your current medicine list.'}{' '}
+            It is not advice to start or stop any medicine.
           </p>
           {value.coverage.medicationsLimited && (
             <p className="text-sm text-muted-foreground">
-              Limited medication window; more records exist.
+              Only your 20 most recent medicines fit here.
             </p>
           )}
           {value.medications.length ? (
@@ -154,13 +150,13 @@ export function GroundedSummaryContent({
                   key={r.entry.medicationId}
                   className="rounded-xl border border-border p-4"
                 >
-                  <MedicationSummary record={r} />
+                  <MedicationSummary record={r} plain />
                   <details className="mt-3">
                     <summary className="min-h-11 cursor-pointer content-center rounded-sm text-sm text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring">
-                      All recorded fields and provenance
+                      All saved details
                     </summary>
                     <div className="pt-3">
-                      <MedicationSummary record={r} details />
+                      <MedicationSummary record={r} details plain />
                     </div>
                   </details>
                   <a
@@ -179,31 +175,34 @@ export function GroundedSummaryContent({
               ))}
             </ul>
           ) : (
-            <p className="text-sm text-muted-foreground">
-              No source-current medication records in the available window.
-            </p>
+            <p className="text-sm text-muted-foreground">No medicines yet.</p>
           )}
         </section>
       )}
       <details className="border-t border-border pt-3 text-xs text-muted-foreground">
         <summary className="min-h-11 cursor-pointer content-center rounded-sm font-medium focus-visible:outline-2 focus-visible:outline-ring">
-          Snapshot and source details
+          About this summary
         </summary>
         <div className="space-y-2 pt-2">
           <p>
-            Generated:{' '}
-            <time dateTime={value.generatedAt}>{value.generatedAt}</time>. Not a
-            complete medical history.
+            Made on{' '}
+            <time dateTime={value.generatedAt}>
+              {new Date(value.generatedAt).toLocaleDateString(undefined, {
+                day: 'numeric',
+                month: 'short',
+                year: 'numeric',
+              })}
+            </time>
+            . This is not a complete medical history.
           </p>
           <p>
-            Unverified, withdrawn and source-invalid data is excluded; an empty
-            section does not establish absence. Upload and verification dates
-            are not substituted for reported dates.
+            Values that were not checked, were removed, or whose report changed
+            are left out, so an empty section does not establish absence. Upload
+            dates are never used in place of the date on a report.
           </p>
           <p>
-            The source window includes up to 50 laboratory results from 25
-            recent reports and the latest 20 manual and medication records.
-            Period filters may omit older matching records beyond these limits.
+            Up to 50 lab results and the 20 most recent readings and medicines
+            fit in one summary.
           </p>
         </div>
       </details>

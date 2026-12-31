@@ -352,6 +352,11 @@ test('summary archive contains only safe static paths, exact JSON and escaped of
   assert.ok(html.includes('বাংলা'));
   assert.ok(!html.includes('<script>'));
   assert.ok(html.includes("default-src 'none'"));
+  assert.doesNotMatch(
+    html,
+    /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}|\d{4}-\d\d-\d\dT\d\d:|[a-f0-9]{64}|revision/i,
+    'readable export shows no IDs, fingerprints, revisions or raw timestamps',
+  );
   const bytes = await summaryArchive(
     summary,
     name,

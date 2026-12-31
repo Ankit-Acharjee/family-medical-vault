@@ -11,6 +11,7 @@ import { verifyProfileActivation } from '../support/profile-activation-database.
 import { verifyManagedProfiles } from '../support/managed-profiles-database.mjs';
 import { verifyEmergencyProfile } from '../support/emergency-profile-database.mjs';
 import { verifyClinicalReview } from '../support/clinical-review-database.mjs';
+import { verifyReviewQueueAndPeriods } from '../support/review-queue-database.mjs';
 import { verifyManualReadings } from '../support/manual-readings-database.mjs';
 import { verifyComparability } from '../support/comparability-database.mjs';
 import process from 'node:process';
@@ -477,7 +478,7 @@ test('disposable PostgreSQL migration and runtime security lifecycle', async (t)
             .map((row) => row.migration_name)
             .sort()
             .join(','),
-          '20261105000100_foundation,20261105000300_auth_sessions,20261105000400_person_identity,20261110000100_patient_permissions,20261110000200_document_intake,20261110000300_caregiver_approvals,20261111000100_object_generations,20261111000200_patient_object_layout,20261112000100_document_display_titles,20261112000200_document_trash,20261113000100_saved_extractions,20261113000200_extraction_search,20261114000100_saved_metadata,20261114000200_clinical_review,20261115000100_clinical_withdrawal,20261115000200_diagnosis_statements,20261115000300_medication_source_fields,20261115000400_processing_consent,20261116000100_pdf_pages_ocr,20261116000200_measurement_comparability,20261117000100_manual_readings,20261117000200_medication_reconciliation,20261117000300_medication_source_identity,20261117000400_medication_inventory,20261117000500_medication_schedules,20261118000100_summary_exports,20261118000200_temporary_links,20261118000300_private_emergency,20261118000400_managed_profiles,20261119000100_profile_activation,20261119000200_access_activity_index,20261119000300_security_activity_indexes,20261122000100_link_revocation_outbox,20261123000100_ledger_ciphertext_staging,20261130000100_account_lifecycle,20261201000100_emergency_qr,20261231000100_caregiver_grants_until_revoked,20261231000200_token_rejections,20261231000300_document_details',
+          '20261105000100_foundation,20261105000300_auth_sessions,20261105000400_person_identity,20261110000100_patient_permissions,20261110000200_document_intake,20261110000300_caregiver_approvals,20261111000100_object_generations,20261111000200_patient_object_layout,20261112000100_document_display_titles,20261112000200_document_trash,20261113000100_saved_extractions,20261113000200_extraction_search,20261114000100_saved_metadata,20261114000200_clinical_review,20261115000100_clinical_withdrawal,20261115000200_diagnosis_statements,20261115000300_medication_source_fields,20261115000400_processing_consent,20261116000100_pdf_pages_ocr,20261116000200_measurement_comparability,20261117000100_manual_readings,20261117000200_medication_reconciliation,20261117000300_medication_source_identity,20261117000400_medication_inventory,20261117000500_medication_schedules,20261118000100_summary_exports,20261118000200_temporary_links,20261118000300_private_emergency,20261118000400_managed_profiles,20261119000100_profile_activation,20261119000200_access_activity_index,20261119000300_security_activity_indexes,20261122000100_link_revocation_outbox,20261123000100_ledger_ciphertext_staging,20261130000100_account_lifecycle,20261201000100_emergency_qr,20261231000100_caregiver_grants_until_revoked,20261231000200_token_rejections,20261231000300_document_details,20261231000400_review_backlog',
         );
         assert.ok(result.rows.every((row) => row.finished && row.active));
       }
@@ -631,7 +632,7 @@ test('disposable PostgreSQL migration and runtime security lifecycle', async (t)
           .map((row) => row.tablename)
           .sort()
           .join(','),
-        'access_events,access_grant_dependencies,access_grants,access_invitations,app_accounts,auth_lifecycle,auth_lifecycle_events,auth_rate_limits,auth_sessions,comparison_sources,document_categories,document_clinical_reviews,document_details,document_diagnosis_reviews,document_events,document_extractions,document_medication_reviews,document_metadata_snapshots,document_object_attempts,document_processing_consents,documents,emergency_profile_entries,emergency_profile_events,emergency_publication_events,emergency_publications,managed_profile_creations,manual_measurement_events,manual_measurements,measurement_comparisons,medication_inventory,medication_inventory_events,medication_reconciliation_events,medication_reconciliations,medication_schedule_events,medication_schedules,medication_source_records,persons,processing_provider_policies,profile_activation_events,profile_activations,restore_ledger_events,restore_ledger_policies,restore_ledger_publications,summary_export_events,temporary_link_access_events,temporary_links,token_rejections',
+        'access_events,access_grant_dependencies,access_grants,access_invitations,app_accounts,auth_lifecycle,auth_lifecycle_events,auth_rate_limits,auth_sessions,comparison_sources,document_categories,document_clinical_reviews,document_details,document_diagnosis_reviews,document_events,document_extractions,document_medication_reviews,document_metadata_snapshots,document_object_attempts,document_processing_consents,document_review_backlog,documents,emergency_profile_entries,emergency_profile_events,emergency_publication_events,emergency_publications,managed_profile_creations,manual_measurement_events,manual_measurements,measurement_comparisons,medication_inventory,medication_inventory_events,medication_reconciliation_events,medication_reconciliations,medication_schedule_events,medication_schedules,medication_source_records,persons,processing_provider_policies,profile_activation_events,profile_activations,restore_ledger_events,restore_ledger_policies,restore_ledger_publications,summary_export_events,temporary_link_access_events,temporary_links,token_rejections',
         'Only reviewed application tables may exist',
       );
       const permissions = await query(
@@ -1094,6 +1095,7 @@ test('disposable PostgreSQL migration and runtime security lifecycle', async (t)
           'document_diagnosis_reviews',
           'document_medication_reviews',
           'document_processing_consents',
+          'document_review_backlog',
           'processing_provider_policies',
         ];
         const flags = await query(
@@ -4162,6 +4164,11 @@ test('disposable PostgreSQL migration and runtime security lifecycle', async (t)
     );
 
     await stage(
+      'owner-only review queue rebuilds lazily, sets aside idempotently and period summaries cover requested dates',
+      () => verifyReviewQueueAndPeriods(runtimeUrl, owner, insertGrant),
+    );
+
+    await stage(
       'comparison sets enforce current source, authorization and immutable history',
       () => verifyComparability(runtimeUrl, owner, insertGrant),
     );
@@ -4199,8 +4206,9 @@ test('disposable PostgreSQL migration and runtime security lifecycle', async (t)
     await stage('HTTP document reads stay within a bounded query budget', () =>
       // Baseline before 30 Dec 2026 tuning: list 28, preview 61, one provider
       // refresh per request. Raise these only with a measured reason.
+      // 31 Dec 2026: +1 list query for the review-status badges (UX-03).
       measureRequestCost(runtimeUrl, {
-        list: 18,
+        list: 19,
         preview: 35,
         refreshes: [0, 0, 0],
       }),
