@@ -8,6 +8,10 @@ import { createObjectKey } from '../../dist/documents/object-key.js';
 import { MemoryObjectStore } from '../../dist/documents/memory-object-store.js';
 import { fixture, config } from './auth-fixture.mjs';
 import { MemoryAccess, ids, principals } from './access-fixture.mjs';
+import {
+  detailOriginsMatchSuggestions,
+  documentDetailFields,
+} from '@fmv/contracts';
 
 export { ids, principals };
 export const pdf = Buffer.from('%PDF-1.7\nPrivate synthetic original\n%%EOF\n');
@@ -21,6 +25,9 @@ export class MemoryDocuments extends DocumentStore {
   manifests = new Map();
   locks = new Map();
   events = [];
+  // documentId -> saved details row; documentId -> current saved suggestions.
+  details = new Map();
+  suggestionSnapshots = new Map();
   fail = null;
   failCommit = false;
   categoryRows = [
@@ -227,12 +234,103 @@ export class MemoryDocuments extends DocumentStore {
   async list(patientId) {
     this.check('list');
     return clone(
-      [...this.rows.values()].filter(
-        (record) =>
-          record.patientId === patientId &&
-          record.state === 'ready' &&
-          !record.deletedAt,
-      ),
+      [...this.rows.values()]
+        .filter(
+          (record) =>
+            record.patientId === patientId &&
+            record.state === 'ready' &&
+            !record.deletedAt,
+        )
+        .map((record) => {
+          const row = this.details.get(record.documentId);
+          return {
+            ...record,
+            details: row
+              ? {
+                  type: row.type,
+                  documentDate: row.documentDate,
+                  provider: row.provider,
+                  labels: row.labels,
+                  revision: row.revision,
+                  fromSuggestion: Object.fromEntries(
+                    documentDetailFields.map((field) => [
+                      field,
+                      row.origins[field]?.from === 'suggestion',
+                    ]),
+                  ),
+                }
+              : null,
+          };
+        }),
+    );
+  }
+  async saveDetails(patientId, documentId, input, authorize) {
+    const record = [...this.rows.values()].find(
+      (row) =>
+        row.patientId === patientId &&
+        row.documentId === documentId &&
+        row.state === 'ready' &&
+        !row.deletedAt,
+    );
+    if (!record) return 'missing';
+    return this.asActor('details').withLock(
+      `details:${documentId}`,
+      async () => {
+        const source = {
+          ...record,
+          deletedAt: record.deletedAt ?? null,
+          lifecycleVersion: 0,
+        };
+        const actor = await authorize(source);
+        if (!actor.canSave) throw new Error('synthetic details denial');
+        const row = this.details.get(documentId);
+        const requestId = input.requestId.toLowerCase();
+        const payload = JSON.stringify({ ...input, requestId });
+        if (row?.requestId === requestId) {
+          if (row.payload !== payload || row.accountId !== actor.accountId)
+            return 'conflict';
+          await authorize(source);
+          return { saved: true, revision: row.revision };
+        }
+        if ((row?.revision ?? 0) !== input.expectedRevision) return 'conflict';
+        if (
+          !detailOriginsMatchSuggestions(
+            input,
+            this.suggestionSnapshots.get(documentId) ?? null,
+          )
+        )
+          return 'conflict';
+        this.check('details');
+        const revision = (row?.revision ?? 0) + 1;
+        const next = {
+          type: input.type,
+          documentDate: input.documentDate,
+          provider: input.provider,
+          labels: input.labels,
+          origins: input.origins,
+          revision,
+          requestId,
+          payload,
+          accountId: actor.accountId,
+        };
+        const previous = row;
+        this.details.set(documentId, clone(next));
+        try {
+          await this.audit(
+            patientId,
+            documentId,
+            actor.accountId,
+            'document.details_updated',
+          );
+          const current = await authorize(source);
+          if (!current.canSave) throw new Error('synthetic details denial');
+        } catch (error) {
+          if (previous) this.details.set(documentId, previous);
+          else this.details.delete(documentId);
+          throw error;
+        }
+        return { saved: true, revision };
+      },
     );
   }
   async listTrash(patientId) {

@@ -61,6 +61,8 @@ export type DocumentSummary = {
   categoryId: string;
   canView: boolean;
   canExport: boolean;
+  // Present only with current View authority and saved details.
+  details?: DocumentDetails;
 };
 export type DocumentsResult = {
   documents: DocumentSummary[];
@@ -125,6 +127,8 @@ export * from './extractions.js';
 export * from './document-search.js';
 export * from './metadata-rules.js';
 export * from './metadata.js';
+export * from './document-details.js';
+import type { DocumentDetails } from './document-details.js';
 
 export * from './lab-fields.js';
 export * from './clinical-review.js';

@@ -31,10 +31,18 @@ import {
 import {
   DocumentBrowserControls,
   DocumentTitleEditor,
+  emptyFilters,
 } from './DocumentBrowserControls';
 import type { BrowseFilters } from './DocumentBrowserControls';
 import { DocumentSearchNotice } from './DocumentSearchNotice';
 import {
+  DocumentDetailsDialog,
+  DocumentDetailsSummary,
+} from './DocumentDetails';
+import { formatDay, roleLabels, typeLabels } from './documentDetailsLabels';
+import {
+  effectiveDay,
+  sortByEffectiveDay,
   documentFilterError,
   matchesDocumentFilters,
   matchesDocumentTitle,
@@ -141,14 +149,12 @@ const actionLabels: Record<DocumentActionId, string> = {
   saved: 'Saved text',
   related: 'Possible related documents',
   consent: 'Processing consent',
+  details: 'Edit details',
   edit: 'Edit title',
   trash: 'Move to Trash',
 };
 
-const monthKey = (iso: string) => {
-  const date = new Date(iso);
-  return `${date.getFullYear()}-${date.getMonth()}`;
-};
+const monthKey = (day: string) => day.slice(0, 7);
 
 export function DocumentsPanel({
   onRequestUpload,
@@ -240,18 +246,18 @@ export function DocumentsPanel({
     );
   };
   const phone = usePhoneLayout();
-  const [filters, setFilters] = useState<BrowseFilters>({
-    query: '',
-    category: '',
-    from: '',
-    to: '',
-  });
+  const [filters, setFilters] = useState<BrowseFilters>(emptyFilters);
   const [editing, setEditing] = useState<{
     patientId: string;
     documentId: string;
     title: string;
   } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [detailsFor, setDetailsFor] = useState<{
+    patientId: string;
+    documentId: string;
+  } | null>(null);
+  const detailsTrigger = useRef<HTMLButtonElement | null>(null);
   const [editError, setEditError] = useState('');
   const [notice, setNotice] = useState('');
   const editTrigger = useRef<HTMLButtonElement | null>(null);
@@ -355,12 +361,13 @@ export function DocumentsPanel({
       setSharingOpen(false);
       setList(null);
       setEditing(null);
+      setDetailsFor(null);
       setLifecycle(null);
       setPreview(null);
       setExtraction(null);
       setConsent(null);
       setRelated(null);
-      setFilters({ query: '', category: '', from: '', to: '' });
+      setFilters(emptyFilters);
       setNotice('');
       listPatient.current = patientId;
     }
@@ -517,6 +524,7 @@ export function DocumentsPanel({
     setRelated(null);
     setPreview(null);
     setList(null);
+    setDetailsFor(null);
     setError('Document access is no longer available. Refresh and try again.');
   }, []);
   const read = useCallback(
@@ -759,7 +767,7 @@ export function DocumentsPanel({
   });
   const filteredDocs = filterError
     ? []
-    : (current?.documents ?? []).filter(
+    : sortByEffectiveDay(current?.documents ?? []).filter(
         (doc) =>
           matchesDocumentFilters(doc, filters) &&
           (matchesDocumentTitle(doc, filters.query) ||
@@ -774,6 +782,16 @@ export function DocumentsPanel({
   useEffect(() => {
     if (sheetId && !sheetDoc) setSheetId(null);
   }, [sheetId, sheetDoc]);
+  const detailsDoc =
+    detailsFor && current && detailsFor.patientId === displayPatient?.id
+      ? (current.documents.find(
+          (doc) =>
+            doc.id === detailsFor.documentId && doc.canView && doc.canEdit,
+        ) ?? null)
+      : null;
+  useEffect(() => {
+    if (detailsFor && current && !busy && !detailsDoc) setDetailsFor(null);
+  }, [detailsFor, current, busy, detailsDoc]);
   useEffect(() => {
     if (
       !initialDocument ||
@@ -785,8 +803,14 @@ export function DocumentsPanel({
       current !== successfulList.current
     )
       return;
-    if (filters.query || filters.category || filters.from || filters.to) {
-      setFilters({ query: '', category: '', from: '', to: '' });
+    if (
+      filters.query ||
+      filters.category ||
+      filters.type ||
+      filters.from ||
+      filters.to
+    ) {
+      setFilters(emptyFilters);
       return;
     }
     consumedDocument.current = initialDocument;
@@ -863,6 +887,10 @@ export function DocumentsPanel({
     } else if (id === 'consent') {
       consentTrigger.current = trigger;
       setConsent(shared);
+    } else if (id === 'details') {
+      detailsTrigger.current = trigger;
+      setNotice('');
+      setDetailsFor({ patientId, documentId: doc.id });
     } else if (id === 'edit') {
       editTrigger.current = trigger;
       setNotice('');
@@ -920,12 +948,20 @@ export function DocumentsPanel({
       </>
     );
   };
-  const metaLine = (doc: DocumentSummary) => (
-    <>
-      {doc.categoryName ?? 'Unclassified'} · Uploaded{' '}
-      {new Date(doc.createdAt).toLocaleDateString()}
-    </>
-  );
+  const metaLine = (doc: DocumentSummary) => {
+    const details = doc.details;
+    return (
+      <>
+        {details?.type
+          ? typeLabels[details.type]
+          : (doc.categoryName ?? 'Unclassified')}{' '}
+        ·{' '}
+        {details?.documentDate
+          ? `${roleLabels[details.documentDate.role]} ${formatDay(details.documentDate.date)}`
+          : `Uploaded ${new Date(doc.createdAt).toLocaleDateString()}`}
+      </>
+    );
+  };
   const categories = [
     ...new Map(
       (current?.documents ?? []).map((doc) => [
@@ -1080,15 +1116,12 @@ export function DocumentsPanel({
           <DocumentBrowserControls
             filters={filters}
             onChange={setFilters}
-            onReset={() =>
-              setFilters({ query: '', category: '', from: '', to: '' })
-            }
+            onReset={() => setFilters(emptyFilters)}
             categories={categories}
             count={filtered.length}
             error={filterError}
           />
           <div className="grid gap-2">
-            <p className="status-line">Upload dates use your local time.</p>
             <DocumentSearchNotice
               status={search.status}
               truncated={search.truncated}
@@ -1102,16 +1135,21 @@ export function DocumentsPanel({
                   .reduce<
                     { key: string; label: string; docs: DocumentSummary[] }[]
                   >((groups, doc) => {
-                    const key = monthKey(doc.createdAt);
+                    const day = effectiveDay(doc);
+                    const key = monthKey(day);
                     const last = groups[groups.length - 1];
                     if (last?.key === key) last.docs.push(doc);
                     else
                       groups.push({
                         key,
-                        label: new Date(doc.createdAt).toLocaleDateString(
-                          undefined,
-                          { month: 'long', year: 'numeric' },
-                        ),
+                        label: new Date(
+                          Number(day.slice(0, 4)),
+                          Number(day.slice(5, 7)) - 1,
+                          1,
+                        ).toLocaleDateString(undefined, {
+                          month: 'long',
+                          year: 'numeric',
+                        }),
                         docs: [doc],
                       });
                     return groups;
@@ -1231,6 +1269,9 @@ export function DocumentsPanel({
                     Uploaded{' '}
                     {new Date(selectedDoc.createdAt).toLocaleDateString()}
                   </p>
+                  {selectedDoc.canView && (
+                    <DocumentDetailsSummary doc={selectedDoc} />
+                  )}
                   <div className="doc-actions">
                     {actionButtons(selectedDoc, false)}
                   </div>
@@ -1304,6 +1345,7 @@ export function DocumentsPanel({
               <DialogTitle>{sheetDoc.title}</DialogTitle>
               <DialogDescription>{metaLine(sheetDoc)}</DialogDescription>
             </DialogHeader>
+            {sheetDoc.canView && <DocumentDetailsSummary doc={sheetDoc} />}
             <div className="doc-actions">{actionButtons(sheetDoc, true)}</div>
           </DialogContent>
         )}
@@ -1417,6 +1459,34 @@ export function DocumentsPanel({
           )}
         </DialogContent>
       </Dialog>
+      {detailsDoc && detailsFor?.patientId === displayPatient.id && (
+        <DocumentDetailsDialog
+          key={`${detailsFor.patientId}:${detailsDoc.id}`}
+          patientId={detailsFor.patientId}
+          doc={detailsDoc}
+          enabled={
+            !busy && !patientsLoading && patientId === detailsFor.patientId
+          }
+          onClose={() => setDetailsFor(null)}
+          onSaved={() => {
+            setDetailsFor(null);
+            setNotice('Details saved');
+            setVersion((n) => n + 1);
+          }}
+          onConflict={() => setVersion((n) => n + 1)}
+          onDenied={() => {
+            setDetailsFor(null);
+            denyExtraction();
+          }}
+          restoreFocus={() =>
+            (detailsTrigger.current?.isConnected &&
+            !detailsTrigger.current.disabled
+              ? detailsTrigger.current
+              : fallbackFocus()
+            )?.focus()
+          }
+        />
+      )}
       {related && related.patientId === displayPatient.id && (
         <RelatedDocumentsDialog
           key={`${related.patientId}:${related.documentId}`}

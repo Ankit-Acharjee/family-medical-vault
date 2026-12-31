@@ -8,6 +8,27 @@ import {
 } from '@fmv/contracts';
 import type { BrowseFilters } from './DocumentBrowserControls';
 
+const localDay = (instant: string) => {
+  const d = new Date(instant);
+  return `${String(d.getFullYear()).padStart(4, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+// Timeline day: the confirmed document date, otherwise the local upload day.
+export function effectiveDay(document: DocumentSummary) {
+  return document.details?.documentDate?.date ?? localDay(document.createdAt);
+}
+export function sortByEffectiveDay(documents: DocumentSummary[]) {
+  return documents
+    .map((document, index) => ({
+      document,
+      index,
+      day: effectiveDay(document),
+    }))
+    .sort((a, b) =>
+      a.day === b.day ? a.index - b.index : a.day < b.day ? 1 : -1,
+    )
+    .map(({ document }) => document);
+}
+
 function validDate(date: string) {
   return (
     !date ||
@@ -19,7 +40,7 @@ function validDate(date: string) {
 
 export function documentFilterError(filters: BrowseFilters) {
   return !validDate(filters.from) || !validDate(filters.to)
-    ? 'Enter valid upload dates.'
+    ? 'Enter valid dates.'
     : filters.from && filters.to && filters.from > filters.to
       ? 'The start date must be on or before the end date.'
       : '';
@@ -39,10 +60,15 @@ export function matchesDocumentFilters(
   filters: BrowseFilters,
 ) {
   const uploaded = Date.parse(document.createdAt);
+  const dated = document.details?.documentDate?.date;
   return (
     (!filters.category || document.categoryId === filters.category) &&
-    (!filters.from || uploaded >= Date.parse(midnight(filters.from))) &&
-    (!filters.to || uploaded < Date.parse(midnight(filters.to, true)))
+    (!filters.type || document.details?.type === filters.type) &&
+    (dated
+      ? (!filters.from || dated >= filters.from) &&
+        (!filters.to || dated <= filters.to)
+      : (!filters.from || uploaded >= Date.parse(midnight(filters.from))) &&
+        (!filters.to || uploaded < Date.parse(midnight(filters.to, true))))
   );
 }
 
@@ -51,7 +77,11 @@ export function matchesDocumentTitle(document: DocumentSummary, query: string) {
   return (
     !term ||
     document.title.toLowerCase().includes(term) ||
-    (document.originalTitle ?? document.title).toLowerCase().includes(term)
+    (document.originalTitle ?? document.title).toLowerCase().includes(term) ||
+    !!document.details?.provider?.toLowerCase().includes(term) ||
+    !!document.details?.labels.some((label) =>
+      label.toLowerCase().includes(term),
+    )
   );
 }
 
@@ -95,11 +125,12 @@ export function useDocumentSearch({
   const input: DocumentSearchInput = {
     query: filters.query.trim(),
     ...(filters.category ? { categoryId: filters.category } : {}),
+    ...(filters.type ? { type: filters.type } : {}),
     ...(filters.from && validDate(filters.from)
-      ? { uploadedFrom: midnight(filters.from) }
+      ? { uploadedFrom: midnight(filters.from), datedFrom: filters.from }
       : {}),
     ...(filters.to && validDate(filters.to)
-      ? { uploadedBefore: midnight(filters.to, true) }
+      ? { uploadedBefore: midnight(filters.to, true), datedThrough: filters.to }
       : {}),
   };
   const enabled =

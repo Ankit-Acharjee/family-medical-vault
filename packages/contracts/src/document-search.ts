@@ -1,3 +1,6 @@
+import { isCalendarDay, isDocumentType } from './document-details.js';
+import type { DocumentType } from './document-details.js';
+
 export const maximumDocumentSearchHits = 200;
 export const maximumDocumentSearchQueryLength = 200;
 
@@ -6,6 +9,10 @@ export type DocumentSearchInput = {
   categoryId?: string;
   uploadedFrom?: string;
   uploadedBefore?: string;
+  type?: DocumentType;
+  // Inclusive document-date bounds; undated documents use the paired upload bounds.
+  datedFrom?: string;
+  datedThrough?: string;
 };
 export type DocumentSearchResult = {
   documentIds: string[];
@@ -42,9 +49,15 @@ export function isDocumentSearchInput(
     !Object.hasOwn(value, 'query') ||
     Object.keys(value).some(
       (key) =>
-        !['query', 'categoryId', 'uploadedFrom', 'uploadedBefore'].includes(
-          key,
-        ),
+        ![
+          'query',
+          'categoryId',
+          'uploadedFrom',
+          'uploadedBefore',
+          'type',
+          'datedFrom',
+          'datedThrough',
+        ].includes(key),
     ) ||
     typeof value.query !== 'string' ||
     value.query.trim().length < 1 ||
@@ -60,6 +73,26 @@ export function isDocumentSearchInput(
   for (const key of ['uploadedFrom', 'uploadedBefore']) {
     if (Object.hasOwn(value, key) && !instant(value[key])) return false;
   }
+  if (Object.hasOwn(value, 'type') && !isDocumentType(value.type)) return false;
+  for (const key of ['datedFrom', 'datedThrough']) {
+    if (Object.hasOwn(value, key) && !isCalendarDay(value[key])) return false;
+  }
+  const dated =
+    Object.hasOwn(value, 'datedFrom') || Object.hasOwn(value, 'datedThrough');
+  if (
+    dated &&
+    (Object.hasOwn(value, 'datedFrom') !==
+      Object.hasOwn(value, 'uploadedFrom') ||
+      Object.hasOwn(value, 'datedThrough') !==
+        Object.hasOwn(value, 'uploadedBefore'))
+  )
+    return false;
+  if (
+    typeof value.datedFrom === 'string' &&
+    typeof value.datedThrough === 'string' &&
+    value.datedFrom > value.datedThrough
+  )
+    return false;
   return !(
     typeof value.uploadedFrom === 'string' &&
     typeof value.uploadedBefore === 'string' &&

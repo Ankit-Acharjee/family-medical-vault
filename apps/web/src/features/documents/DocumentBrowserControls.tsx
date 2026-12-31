@@ -1,12 +1,22 @@
 import { useId } from 'react';
 import { Input } from '../../components/ui/input';
 import { Button } from '../../components/ui/button';
+import { documentTypes, type DocumentType } from '@fmv/contracts';
+import { typeLabels } from './documentDetailsLabels';
 
 export type BrowseFilters = {
   query: string;
   category: string;
+  type: DocumentType | '';
   from: string;
   to: string;
+};
+export const emptyFilters: BrowseFilters = {
+  query: '',
+  category: '',
+  type: '',
+  from: '',
+  to: '',
 };
 
 const controlClass =
@@ -33,6 +43,8 @@ export function DocumentBrowserControls({
 }) {
   const queryId = useId();
   const categoryId = useId();
+  const typeId = useId();
+  const dateHelpId = useId();
   const fromId = useId();
   const toId = useId();
   const errorId = useId();
@@ -41,6 +53,7 @@ export function DocumentBrowserControls({
   const hasFilters =
     filters.query !== '' ||
     filters.category !== '' ||
+    filters.type !== '' ||
     filters.from !== '' ||
     filters.to !== '';
 
@@ -53,14 +66,13 @@ export function DocumentBrowserControls({
       {/*
         Every breakpoint fills complete rows (no stranded field):
         <380px  one column
-        ≥380px  search / category full width, date pair shares a row
-        ≥640px  same as above with standard gaps
-        ≥1024px search full width, category + date pair in one row
-        ≥1280px search (2 cols) + category + from + through in one row
+        ≥380px  search full width, then category + type, then from + to
+        ≥1024px search full width, category + type + from + to in one row
+        ≥1280px search (2 cols) + category + type + from + to in one row
       */}
-      <div className="grid grid-cols-1 gap-x-3 gap-y-4 min-[380px]:grid-cols-2 sm:gap-4 lg:grid-cols-3 xl:grid-cols-5">
+      <div className="grid grid-cols-1 gap-x-3 gap-y-4 min-[380px]:grid-cols-2 sm:gap-4 lg:grid-cols-4 xl:grid-cols-6">
         {/* Search documents */}
-        <div className="min-w-0 min-[380px]:col-span-2 lg:col-span-3 xl:col-span-2">
+        <div className="min-w-0 min-[380px]:col-span-2 lg:col-span-4 xl:col-span-2">
           <label htmlFor={queryId} className={labelClass}>
             Search documents
           </label>
@@ -76,12 +88,12 @@ export function DocumentBrowserControls({
             className="mt-1"
           />
           <p id={`${queryId}-help`} className={helpClass}>
-            Search titles, original filenames and saved text you can view.
+            Search titles, file names, details and saved text you can view.
           </p>
         </div>
 
         {/* Category — native select, "All categories" first */}
-        <div className="min-w-0 min-[380px]:col-span-2 lg:col-span-1">
+        <div className="min-w-0">
           <label htmlFor={categoryId} className={labelClass}>
             Category
           </label>
@@ -102,16 +114,40 @@ export function DocumentBrowserControls({
           </select>
         </div>
 
-        {/* Uploaded from / Uploaded through — parent validates the date range */}
+        <div className="min-w-0">
+          <label htmlFor={typeId} className={labelClass}>
+            Type
+          </label>
+          <select
+            id={typeId}
+            value={filters.type}
+            onChange={(event) =>
+              onChange({
+                ...filters,
+                type: event.target.value as BrowseFilters['type'],
+              })
+            }
+            className={`mt-1 ${controlClass}`}
+          >
+            <option value="">All types</option>
+            {documentTypes.map((type) => (
+              <option key={type} value={type}>
+                {typeLabels[type]}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* From / To — parent validates the date range */}
         <div className="min-w-0">
           <label htmlFor={fromId} className={labelClass}>
-            Uploaded from
+            From
           </label>
           <input
             id={fromId}
             type="date"
             aria-invalid={!!error}
-            aria-describedby={error ? errorId : undefined}
+            aria-describedby={error ? `${dateHelpId} ${errorId}` : dateHelpId}
             value={filters.from}
             onChange={(event) =>
               onChange({ ...filters, from: event.target.value })
@@ -121,13 +157,13 @@ export function DocumentBrowserControls({
         </div>
         <div className="min-w-0">
           <label htmlFor={toId} className={labelClass}>
-            Uploaded through
+            To
           </label>
           <input
             id={toId}
             type="date"
             aria-invalid={!!error}
-            aria-describedby={error ? errorId : undefined}
+            aria-describedby={error ? `${dateHelpId} ${errorId}` : dateHelpId}
             value={filters.to}
             onChange={(event) =>
               onChange({ ...filters, to: event.target.value })
@@ -135,6 +171,13 @@ export function DocumentBrowserControls({
             className={`mt-1 ${controlClass}`}
           />
         </div>
+        <p
+          id={dateHelpId}
+          className={`${helpClass} min-[380px]:col-span-2 lg:col-span-4 xl:col-span-6`}
+        >
+          Dates use the date on the document when you've added one, otherwise
+          the day it was uploaded.
+        </p>
       </div>
 
       {error ? (

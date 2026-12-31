@@ -278,6 +278,15 @@ export class DocumentsController {
   ) {
     return this.documents.metadata.save(await this.principal(req), p, d, body);
   }
+  @Put('documents/:documentId/details')
+  async saveDetails(
+    @Req() req: Request,
+    @Param('patientId') p: string,
+    @Param('documentId') d: string,
+    @Body() body: unknown,
+  ) {
+    return this.documents.details.save(await this.principal(req), p, d, body);
+  }
   @Get('documents/:documentId/extraction/context')
   async extractionContext(
     @Req() req: Request,

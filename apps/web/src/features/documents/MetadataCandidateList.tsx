@@ -32,12 +32,12 @@ export function MetadataCandidateList({
             </p>
             <p className="text-muted-foreground">
               {suggestion.confidence === 'explicit'
-                ? 'Explicit match'
-                : 'Tentative match'}
+                ? 'Clearly labelled'
+                : 'Please check'}
             </p>
             <details className="min-w-0">
               <summary className="min-h-11 cursor-pointer content-center rounded-sm text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-                Source excerpt · Page {suggestion.page}
+                Where we found it · Page {suggestion.page}
               </summary>
               <blockquote className="mt-1 whitespace-pre-wrap break-words border-l-2 border-border pl-3 text-foreground">
                 {suggestion.excerpt}

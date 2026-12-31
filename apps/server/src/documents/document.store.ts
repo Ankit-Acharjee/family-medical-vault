@@ -72,6 +72,13 @@ import type {
 } from '@fmv/contracts';
 import { readMetadata, saveMetadata } from './metadata.store.js';
 import { searchExtractions } from './extraction-search.store.js';
+import type {
+  DocumentDetails,
+  SaveDocumentDetails,
+  SaveDocumentDetailsResult,
+} from '@fmv/contracts';
+import { detailsFromRow, detailsSelect, saveDetails } from './details.store.js';
+import type { DetailsColumns } from './details.store.js';
 
 export type ExtractionSource = {
   documentId: string;
@@ -96,6 +103,10 @@ export type SearchAuthorization = (
   sources: SearchDocument[],
 ) => Promise<string>;
 
+export type ListedDocument = IntakeRecord & {
+  displayTitle?: string | null;
+  details?: DocumentDetails | null;
+};
 export type TrashChangeResult = 'changed' | 'unchanged' | 'missing' | 'expired';
 export abstract class DocumentStore {
   abstract readRelatedDocuments(
@@ -184,6 +195,12 @@ export abstract class DocumentStore {
     input: SaveMetadataSuggestions,
     authorize: ExtractionAuthorization,
   ): Promise<SaveMetadataSuggestionsResult | 'missing' | 'conflict'>;
+  abstract saveDetails(
+    patientId: string,
+    documentId: string,
+    input: SaveDocumentDetails,
+    authorize: ExtractionAuthorization,
+  ): Promise<SaveDocumentDetailsResult | 'missing' | 'conflict'>;
   abstract searchExtractions(
     patientId: string,
     input: DocumentSearchInput,
@@ -204,9 +221,7 @@ export abstract class DocumentStore {
     authorize: ExtractionAuthorization,
   ): Promise<SaveExtractionResult | 'missing' | 'conflict'>;
   abstract asActor(accountId: string): IntakeStore;
-  abstract list(
-    patientId: string,
-  ): Promise<(IntakeRecord & { displayTitle?: string | null })[]>;
+  abstract list(patientId: string): Promise<ListedDocument[]>;
   abstract listTrash(
     patientId: string,
   ): Promise<(IntakeRecord & { displayTitle?: string | null })[]>;
@@ -233,6 +248,7 @@ export abstract class DocumentStore {
   ): Promise<void>;
 }
 const columns = `id AS "documentId", upload_id AS "uploadId", patient_id AS "patientId", category_id AS "categoryId", title, mime_type AS "mimeType", bytes, sha256, idempotency_key AS "idempotencyKey", object_key AS "objectKey", state, created_at AS "createdAt", deleted_at AS "deletedAt"`;
+const qualifiedColumns = `d.id AS "documentId", d.upload_id AS "uploadId", d.patient_id AS "patientId", d.category_id AS "categoryId", d.title, d.mime_type AS "mimeType", d.bytes, d.sha256, d.idempotency_key AS "idempotencyKey", d.object_key AS "objectKey", d.state, d.created_at AS "createdAt", d.deleted_at AS "deletedAt"`;
 // Column names are a static internal constant; all external values stay bound.
 async function find(
   db: Prisma.TransactionClient,
@@ -362,6 +378,14 @@ export class PrismaDocumentStore
   ) {
     return saveMetadata(this.db, p, d, input, authorize);
   }
+  saveDetails(
+    p: string,
+    d: string,
+    input: SaveDocumentDetails,
+    authorize: ExtractionAuthorization,
+  ) {
+    return saveDetails(this.db, p, d, input, authorize);
+  }
   searchExtractions(
     patientId: string,
     input: DocumentSearchInput,
@@ -473,12 +497,36 @@ export class PrismaDocumentStore
   ) {
     return saveExtraction(this.db, patientId, documentId, input, authorize);
   }
-  async list(patientId: string) {
-    return this.db.$queryRawUnsafe<
-      (IntakeRecord & { displayTitle: string | null })[]
+  async list(patientId: string): Promise<ListedDocument[]> {
+    // Timeline order: confirmed document date, otherwise the upload day.
+    const rows = await this.db.$queryRawUnsafe<
+      (IntakeRecord & { displayTitle: string | null } & DetailsColumns)[]
     >(
-      `SELECT ${columns}, display_title AS "displayTitle" FROM fmv.documents WHERE patient_id=$1::uuid AND state='ready' AND deleted_at IS NULL ORDER BY created_at DESC,id`,
+      `SELECT ${qualifiedColumns}, d.display_title AS "displayTitle", ${detailsSelect} FROM fmv.documents d LEFT JOIN fmv.document_details dt ON dt.document_id=d.id AND dt.patient_id=d.patient_id WHERE d.patient_id=$1::uuid AND d.state='ready' AND d.deleted_at IS NULL ORDER BY COALESCE(dt.document_date,(d.created_at AT TIME ZONE 'UTC')::date) DESC,d.created_at DESC,d.id`,
       patientId,
+    );
+    return rows.map(
+      ({
+        detailType,
+        detailDate,
+        detailRole,
+        detailProvider,
+        detailLabels,
+        detailOrigins,
+        detailRevision,
+        ...record
+      }) => ({
+        ...record,
+        details: detailsFromRow({
+          detailType,
+          detailDate,
+          detailRole,
+          detailProvider,
+          detailLabels,
+          detailOrigins,
+          detailRevision,
+        }),
+      }),
     );
   }
   async listTrash(patientId: string) {

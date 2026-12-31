@@ -64,6 +64,39 @@ function dateStrength(value: string): MetadataSuggestion['confidence'] | null {
   return validDay(+named[3]!, month, +named[1]!) ? 'explicit' : null;
 }
 
+const pad = (value: number, size = 2) => String(value).padStart(size, '0');
+const day = (year: number, month: number, date: number) =>
+  `${pad(year, 4)}-${pad(month)}-${pad(date)}`;
+
+/** Calendar days a saved date suggestion can mean; two for an ambiguous day/month. */
+export function suggestedDateCandidates(value: string): string[] {
+  if (typeof value !== 'string') return [];
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (iso)
+    return validDay(+iso[1]!, +iso[2]!, +iso[3]!)
+      ? [day(+iso[1]!, +iso[2]!, +iso[3]!)]
+      : [];
+  const numeric = /^(\d{1,2})([/.-])(\d{1,2})([/.-])(\d{4})$/.exec(value);
+  if (numeric) {
+    if (numeric[2] !== numeric[4]) return [];
+    const first = +numeric[1]!,
+      second = +numeric[3]!,
+      year = +numeric[5]!;
+    const result: string[] = [];
+    if (validDay(year, second, first)) result.push(day(year, second, first));
+    if (validDay(year, first, second)) result.push(day(year, first, second));
+    return [...new Set(result)];
+  }
+  const named = /^(\d{1,2}) ([A-Za-z]{3,9}) (\d{4})$/.exec(value);
+  if (!named) return [];
+  const name = named[2]!.toLowerCase();
+  const month =
+    months.findIndex((item) => item === name || item.slice(0, 3) === name) + 1;
+  return validDay(+named[3]!, month, +named[1]!)
+    ? [day(+named[3]!, month, +named[1]!)]
+    : [];
+}
+
 function safeLine(value: string): boolean {
   for (let index = 0; index < value.length; index++) {
     const code = value.charCodeAt(index);

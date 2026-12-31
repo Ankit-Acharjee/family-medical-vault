@@ -8,6 +8,7 @@ export type DocumentActionId =
   | 'saved'
   | 'related'
   | 'consent'
+  | 'details'
   | 'edit'
   | 'trash';
 
@@ -30,6 +31,7 @@ export function documentActions(
   if (document.canView) actions.push('saved', 'related');
   if (document.canView && document.canManageConsent === true)
     actions.push('consent');
+  if (document.canView && document.canEdit) actions.push('details');
   if (document.canEdit) actions.push('edit', 'trash');
   return actions;
 }

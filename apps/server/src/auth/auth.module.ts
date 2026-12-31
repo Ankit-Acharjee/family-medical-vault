@@ -97,6 +97,9 @@ class DisabledDocumentStore extends DocumentStore {
   async saveMetadata(): Promise<never> {
     throw new ServiceUnavailableException();
   }
+  async saveDetails(): Promise<never> {
+    throw new ServiceUnavailableException();
+  }
   async readExtraction(): Promise<never> {
     throw new ServiceUnavailableException();
   }

@@ -52,6 +52,13 @@ async function readMetadataJson(response: Response, signal: AbortSignal) {
   ) as unknown;
 }
 
+function savedWhen(savedAt: string) {
+  const saved = new Date(savedAt);
+  const minutes = (Date.now() - saved.getTime()) / 60_000;
+  if (minutes < 2) return 'Saved just now';
+  return `Saved ${saved.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+}
+
 type ReadState =
   | { kind: 'loading' }
   | { kind: 'failed' }
@@ -250,8 +257,8 @@ export function SavedMetadataPanel({
       return (
         <div className="flex flex-col items-start gap-2">
           <p role="status" className="text-sm text-muted-foreground">
-            Saved suggestions could not be loaded. Local suggestions and source
-            text remain available.
+            Saved suggestions couldn't be loaded. The suggestions above are
+            still available.
           </p>
           <Button variant="secondary" onClick={reload}>
             Retry saved suggestions
@@ -262,8 +269,8 @@ export function SavedMetadataPanel({
       return (
         <div className="flex flex-col items-start gap-2">
           <p role="status" className="text-sm text-muted-foreground">
-            The document, saved text or suggestions changed. Reload saved text
-            before saving suggestions.
+            This document changed somewhere else. Reload the saved text to see
+            the latest.
           </p>
           <Button variant="secondary" onClick={onReloadSource}>
             Reload saved text
@@ -277,8 +284,7 @@ export function SavedMetadataPanel({
         {saveState.kind === 'saved' ? (
           <>
             <p role="status" className="text-sm text-muted-foreground">
-              Unverified suggestions saved as revision {saveState.revision}. No
-              document fields were applied or verified.
+              Suggestions saved. Nothing on the document has changed.
             </p>
             <Button disabled>Suggestions saved</Button>
             <Button variant="secondary" onClick={reload}>
@@ -289,7 +295,7 @@ export function SavedMetadataPanel({
           <>
             <p className="break-words text-sm text-muted-foreground">
               {saved
-                ? `${saved.suggestions.length} unverified suggestions saved · Revision ${saved.revision} · ${new Date(saved.savedAt).toLocaleString()} · Rule version ${saved.ruleVersion}`
+                ? `${saved.suggestions.length} ${saved.suggestions.length === 1 ? 'suggestion' : 'suggestions'} saved · ${savedWhen(saved.savedAt)}`
                 : 'No suggestions have been saved for this text.'}
             </p>
             {saved && (
@@ -299,21 +305,18 @@ export function SavedMetadataPanel({
               />
             )}
             <p className="text-sm text-muted-foreground">
-              Saved suggestions refer to saved text revision {sourceRevision}.
-              Saving keeps a separate unverified snapshot; it does not apply
-              document fields.
+              Saving keeps these suggestions with this text so you can add them
+              with Edit details. It doesn't change the document.
             </p>
             {saveState.kind === 'uncertain' && (
               <p role="status" className="text-sm text-muted-foreground">
-                Save could not be confirmed. Retry save to confirm the same
-                request.
+                We couldn't confirm the save. Try again.
               </p>
             )}
             {saveState.kind === 'failed' && (
               <>
                 <p role="status" className="text-sm text-muted-foreground">
-                  Suggestions could not be saved. Reload suggestions before
-                  trying again.
+                  Suggestions couldn't be saved. Reload them and try again.
                 </p>
                 <Button variant="secondary" onClick={reload}>
                   Reload suggestions
@@ -322,7 +325,7 @@ export function SavedMetadataPanel({
             )}
             {!state.value.context.canSave ? (
               <p className="text-sm text-muted-foreground">
-                Saving suggestions requires edit and view access.
+                You can see these suggestions but not save them.
               </p>
             ) : (
               <Button
@@ -345,7 +348,7 @@ export function SavedMetadataPanel({
   })();
   return (
     <section
-      aria-label="Saved metadata"
+      aria-label="Saved suggestions"
       className="min-w-0 space-y-3 border-t border-border pt-3"
     >
       <h3
@@ -353,7 +356,7 @@ export function SavedMetadataPanel({
         tabIndex={-1}
         className="text-sm font-medium text-foreground"
       >
-        Saved suggestions · Unverified
+        Saved suggestions
       </h3>
       {content}
     </section>

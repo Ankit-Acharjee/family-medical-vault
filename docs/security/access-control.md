@@ -57,7 +57,11 @@ The owner or a user with both current scoped **edit** and **view** authority for
 
 ## Approved saved-metadata policy — 14 November 2026
 
-The owner or users with both current scoped **edit** and **view** may save unverified metadata suggestions; current **view** may read them. Evaluate both save actions against the same authoritative snapshot. Bind suggestions to the saved extraction revision and original source, and follow the document's Trash, restore and deletion lifecycle. This policy does not authorize changing document categories, canonical dates, provider identities or verified clinical facts.
+The owner or users with both current scoped **edit** and **view** may save unverified metadata suggestions; current **view** may read them. Evaluate both save actions against the same authoritative snapshot. Bind suggestions to the saved extraction revision and original source, and follow the document's Trash, restore and deletion lifecycle. This policy does not itself change any document field, category or verified clinical fact.
+
+## Approved document-details policy — 31 December 2026
+
+The owner or a user with both current scoped **edit** and **view** authority for the exact document may set its descriptive details: document type (a fixed list), the date on the document with its role, the provider name and up to six labels. Values are set only by an explicit accept or correction; saved suggestions are never applied automatically, and a value marked as coming from a suggestion must match the current saved suggestion snapshot. Current **view** permits reading the details; export-only, upload-only or edit-only access reveals none. Details never change the document's access category, so they cannot widen or narrow any grant, and they are not clinical verification. They follow the document's Trash, restore and deletion lifecycle, record a value-free `document.details_updated` event, and the confirmed date orders the document timeline and date filters (falling back to the upload day).
 
 ## Approved clinical-verification authority — 14 November 2026
 

@@ -1252,17 +1252,17 @@ test('saved metadata stays source-linked, unverified, local and read-only, then 
     metadataText,
   });
   await clickDocumentAction(page, 'Saved text', title);
-  const panel = saved(page).getByRole('region', { name: 'Suggested metadata' });
+  const panel = saved(page).getByRole('region', { name: 'Suggested details' });
   await panel.locator('summary').first().click();
   await expect(panel).toContainText('Laboratory report');
   await expect(panel).toContainText('03/04/2026');
-  await expect(panel).toContainText('Tentative match');
+  await expect(panel).toContainText('Please check');
   await expect(panel).toContainText('Synthetic North Lab');
-  await expect(panel).toContainText('Saved text revision 1');
-  await expect(panel).toContainText('partial text');
-  await expect(panel).toContainText(
-    'No document fields are applied or verified',
+  await expect(panel).not.toContainText(
+    /revision|Rule version|explicit-lines/i,
   );
+  await expect(panel).toContainText('partial text');
+  await expect(panel).toContainText('Nothing is changed until you add them');
   await expect(panel).not.toContainText('2001-01-01');
   await expect(
     panel.getByRole('button', { name: /^(Apply|Save|Verify)/ }),
@@ -1295,12 +1295,12 @@ test('saved metadata follows a replacement revision and recoverable reads withou
   await clickDocumentAction(page, 'Saved text', title);
   await expect(saved(page)).toContainText('could not be loaded');
   await expect(
-    saved(page).getByRole('region', { name: 'Suggested metadata' }),
+    saved(page).getByRole('region', { name: 'Suggested details' }),
   ).toHaveCount(0);
   api.mode('normal');
   await saved(page).getByRole('button', { name: 'Retry saved text' }).click();
   await expect(
-    saved(page).getByRole('region', { name: 'Suggested metadata' }),
+    saved(page).getByRole('region', { name: 'Suggested details' }),
   ).toContainText('Synthetic North Lab');
   await page.keyboard.press('Escape');
   await extract(page);
@@ -1310,10 +1310,9 @@ test('saved metadata follows a replacement revision and recoverable reads withou
   await expect(local(page)).toContainText('Unverified text saved');
   await page.keyboard.press('Escape');
   await clickDocumentAction(page, 'Saved text', title);
-  const panel = saved(page).getByRole('region', { name: 'Suggested metadata' });
+  const panel = saved(page).getByRole('region', { name: 'Suggested details' });
   await panel.locator('summary').first().click();
-  await expect(panel).toContainText('Saved text revision 2');
-  await expect(panel).toContainText('No clear metadata suggestions');
+  await expect(panel).toContainText('No clear details found');
   await expect(panel).not.toContainText('Synthetic North Lab');
   expect(api.writes).toHaveLength(1);
   expect(api.counts().previews).toBe(1);
@@ -1341,7 +1340,7 @@ for (const theme of ['light', 'dark'])
     });
     await clickDocumentAction(page, 'Saved text', title);
     const panel = saved(page).getByRole('region', {
-      name: 'Suggested metadata',
+      name: 'Suggested details',
     });
     await expect(panel.locator('details').first()).not.toHaveAttribute(
       'open',
@@ -1397,7 +1396,7 @@ for (const selectedPage of [false, true])
     });
     await clickDocumentAction(page, 'Saved text', title);
     const panel = saved(page).getByRole('region', {
-      name: 'Suggested metadata',
+      name: 'Suggested details',
     });
     await panel.locator('summary').first().click();
     await expect(panel).toContainText('Laboratory report');
@@ -1411,11 +1410,11 @@ for (const selectedPage of [false, true])
 async function openMetadata(page: Page) {
   await clickDocumentAction(page, 'Saved text', title);
   const panel = saved(page).getByRole('region', {
-    name: 'Suggested metadata',
+    name: 'Suggested details',
     exact: true,
   });
   await panel.locator('summary').first().click();
-  return panel.getByRole('region', { name: 'Saved metadata', exact: true });
+  return panel.getByRole('region', { name: 'Saved suggestions', exact: true });
 }
 test('metadata saves only immutable source references, reopens server snapshot and preserves source Find', async ({
   page,
@@ -1426,7 +1425,7 @@ test('metadata saves only immutable source references, reopens server snapshot a
   await panel
     .getByRole('button', { name: 'Save suggestions', exact: true })
     .click();
-  await expect(panel).toContainText('saved as revision 1');
+  await expect(panel).toContainText('Suggestions saved.');
   expect(api.metadataWrites).toHaveLength(1);
   const payload = JSON.parse(api.metadataWrites[0]!);
   expect(Object.keys(payload).sort()).toEqual(
@@ -1445,13 +1444,13 @@ test('metadata saves only immutable source references, reopens server snapshot a
   await panel
     .getByRole('button', { name: 'Reload suggestions', exact: true })
     .click();
-  await expect(panel).toContainText('5 unverified suggestions saved');
+  await expect(panel).toContainText('5 suggestions saved');
   await expect(panel).toContainText('Synthetic North Lab');
   await expect(panel).toContainText('Report date');
   await expect(panel).toContainText('Collection date');
   await page.keyboard.press('Escape');
   const reopened = await openMetadata(page);
-  await expect(reopened).toContainText('5 unverified suggestions saved');
+  await expect(reopened).toContainText('5 suggestions saved');
   await expect(reopened).toContainText('Synthetic North Lab');
   expect(api.writes).toEqual([]);
   expect(api.counts().previews).toBe(0);
@@ -1466,11 +1465,11 @@ test('uncertain metadata save retries identical request and rejects conflicting 
   await panel
     .getByRole('button', { name: 'Save suggestions', exact: true })
     .click();
-  await expect(panel).toContainText('Save could not be confirmed');
+  await expect(panel).toContainText("We couldn't confirm the save");
   await panel
     .getByRole('button', { name: 'Retry save suggestions', exact: true })
     .click();
-  await expect(panel).toContainText('saved as revision 1');
+  await expect(panel).toContainText('Suggestions saved.');
   expect(api.metadataWrites).toHaveLength(2);
   expect(api.metadataWrites[0]).toBe(api.metadataWrites[1]);
   api.mode('normal');
@@ -1492,14 +1491,14 @@ test('metadata read failures and malformed responses keep local text usable with
   const api = await setup(page, { initial: true, metadataText });
   api.mode('metadata-unavailable');
   const panel = await openMetadata(page);
-  await expect(panel).toContainText('could not be loaded');
+  await expect(panel).toContainText("couldn't be loaded");
   await saved(page)
     .getByLabel('Find in this text', { exact: true })
     .fill('Synthetic North');
   await expect(saved(page).locator('mark')).toHaveCount(1);
   api.mode('metadata-malformed');
   await panel.getByRole('button', { name: 'Retry saved suggestions' }).click();
-  await expect(panel).toContainText('could not be loaded');
+  await expect(panel).toContainText("couldn't be loaded");
   api.mode('normal');
   await panel.getByRole('button', { name: 'Retry saved suggestions' }).click();
   await expect(
@@ -1518,12 +1517,12 @@ test('metadata source mismatch requires source reload and denied writes clear al
   api.mode('normal');
   await panel.getByRole('button', { name: 'Reload saved text' }).click();
   const fresh = saved(page).getByRole('region', {
-    name: 'Saved metadata',
+    name: 'Saved suggestions',
     exact: true,
   });
   // Reloading source replaces the disclosure with its collapsed initial state.
   const outer = saved(page).getByRole('region', {
-    name: 'Suggested metadata',
+    name: 'Suggested details',
     exact: true,
   });
   await outer.locator('summary').first().click();
@@ -1557,11 +1556,11 @@ for (const theme of ['light', 'dark'])
     await panel
       .getByRole('button', { name: 'Save suggestions', exact: true })
       .click();
-    await expect(panel).toContainText('saved as revision 1');
+    await expect(panel).toContainText('Suggestions saved.');
     await panel
       .getByRole('button', { name: 'Reload suggestions', exact: true })
       .click();
-    await expect(panel).toContainText('5 unverified suggestions saved');
+    await expect(panel).toContainText('5 suggestions saved');
     const summary = panel.locator('summary').first();
     await summary.focus();
     await page.keyboard.press('Enter');
@@ -1594,7 +1593,7 @@ test('metadata source action focuses exact excerpt on its saved page and Find ca
   const persisted = await openMetadata(page);
   await expect(persisted).toContainText('No suggestions have been saved');
   const localList = saved(page)
-    .getByRole('region', { name: 'Suggested metadata', exact: true })
+    .getByRole('region', { name: 'Suggested details', exact: true })
     .locator('dl')
     .first();
   const evidence = localList
@@ -1652,11 +1651,11 @@ for (const theme of ['light', 'dark'])
     await panel
       .getByRole('button', { name: 'Save suggestions', exact: true })
       .click();
-    await expect(panel).toContainText('saved as revision 1');
+    await expect(panel).toContainText('Suggestions saved.');
     await panel
       .getByRole('button', { name: 'Reload suggestions', exact: true })
       .click();
-    await expect(panel).toContainText('5 unverified suggestions saved');
+    await expect(panel).toContainText('5 suggestions saved');
     const evidence = panel
       .locator('details')
       .filter({ hasText: 'Collection date: 03/04/2026' });

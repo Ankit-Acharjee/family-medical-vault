@@ -25,7 +25,9 @@ import type { Principal } from '../identity/person.store.js';
 import { DocumentIntake } from './intake.js';
 import type { IntakeRecord } from './intake.js';
 import { DocumentStore } from './document.store.js';
+import type { ListedDocument } from './document.store.js';
 import { MetadataSuggestionsService } from './metadata.service.js';
+import { DocumentDetailsService } from './details.service.js';
 import { ExtractionService } from './extraction.service.js';
 import type { ObjectStore } from './object-store.js';
 
@@ -33,6 +35,7 @@ import type { ObjectStore } from './object-store.js';
 export class DocumentsService {
   readonly extraction: ExtractionService;
   readonly metadata: MetadataSuggestionsService;
+  readonly details: DocumentDetailsService;
   readonly clinical: ClinicalReviewService;
   readonly consent: ProcessingConsentService;
   readonly medication: MedicationReviewService;
@@ -48,6 +51,11 @@ export class DocumentsService {
     this.diagnosis = new DiagnosisReviewService(this.clinical, store);
     this.extraction = new ExtractionService(permissions, store);
     this.metadata = new MetadataSuggestionsService(this.extraction, store);
+    this.details = new DocumentDetailsService(
+      permissions,
+      this.extraction,
+      store,
+    );
   }
   private permitted(s: AccessSnapshot, action?: PermissionAction) {
     return (
@@ -82,7 +90,7 @@ export class DocumentsService {
   ): Promise<DocumentsResult> {
     const s = await this.permissions.snapshot(principal, patientId);
     if (!this.permitted(s)) throw new NotFoundException();
-    let rows: (IntakeRecord & { displayTitle?: string | null })[];
+    let rows: ListedDocument[];
     let categories: { id: string; name: string }[];
     try {
       rows = await this.store.list(patientId);
@@ -213,7 +221,7 @@ export class DocumentsService {
     }
   }
   private summary(
-    r: IntakeRecord & { displayTitle?: string | null },
+    r: ListedDocument,
     current: AccessSnapshot,
     categories: { id: string; name: string }[],
     includeTrashed = false,
@@ -226,6 +234,13 @@ export class DocumentsService {
       deletedAt: r.deletedAt ?? null,
     };
     const target = { kind: 'document' as const, documentId: r.documentId };
+    const canView = this.permissions.allows(
+      current,
+      'view',
+      target,
+      resource,
+      includeTrashed,
+    );
     return {
       id: r.documentId,
       patientId: r.patientId,
@@ -249,13 +264,7 @@ export class DocumentsService {
         resource,
         includeTrashed,
       ),
-      canView: this.permissions.allows(
-        current,
-        'view',
-        target,
-        resource,
-        includeTrashed,
-      ),
+      canView,
       canExport: this.permissions.allows(
         current,
         'export',
@@ -263,6 +272,9 @@ export class DocumentsService {
         resource,
         includeTrashed,
       ),
+      ...(canView && !includeTrashed && r.details
+        ? { details: r.details }
+        : {}),
     };
   }
   async listTrash(

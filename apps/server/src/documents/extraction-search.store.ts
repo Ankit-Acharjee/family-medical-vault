@@ -17,6 +17,8 @@ export async function searchExtractions(
       // Candidates are already View-eligible using the authoritative policy; final
       // checks cover every capped row including the sentinel before any disclosure.
       await db.$executeRaw`SET LOCAL statement_timeout='8s'`;
+      const dated =
+        input.datedFrom !== undefined || input.datedThrough !== undefined;
       const rows = await db.$queryRaw<SearchDocument[]>`
       WITH terms AS (
         SELECT tsvector_to_array(to_tsvector('pg_catalog.simple'::regconfig, ${input.query})) AS words
@@ -24,14 +26,21 @@ export async function searchExtractions(
       SELECT d.id AS "documentId",d.patient_id AS "patientId",d.category_id AS "categoryId",d.state,d.deleted_at AS "deletedAt"
       FROM fmv.documents d
       JOIN fmv.document_extractions e ON e.document_id=d.id AND e.patient_id=d.patient_id AND e.source_sha256=d.sha256
+      LEFT JOIN fmv.document_details dt ON dt.document_id=d.id AND dt.patient_id=d.patient_id
       CROSS JOIN terms
       WHERE d.patient_id=${patientId}::uuid AND d.id=ANY(${eligibleIds}::uuid[])
         AND d.state='ready' AND d.deleted_at IS NULL
         AND (${input.categoryId ?? null}::uuid IS NULL OR d.category_id=${input.categoryId ?? null}::uuid)
-        AND (${input.uploadedFrom ?? null}::timestamptz IS NULL OR d.created_at>=${input.uploadedFrom ?? null}::timestamptz)
-        AND (${input.uploadedBefore ?? null}::timestamptz IS NULL OR d.created_at<${input.uploadedBefore ?? null}::timestamptz)
+        AND (${input.type ?? null}::text IS NULL OR dt.doc_type=${input.type ?? null}::text)
+        AND (CASE WHEN ${dated}::boolean AND dt.document_date IS NOT NULL THEN
+            (${input.datedFrom ?? null}::date IS NULL OR dt.document_date>=${input.datedFrom ?? null}::date)
+            AND (${input.datedThrough ?? null}::date IS NULL OR dt.document_date<=${input.datedThrough ?? null}::date)
+          ELSE
+            (${input.uploadedFrom ?? null}::timestamptz IS NULL OR d.created_at>=${input.uploadedFrom ?? null}::timestamptz)
+            AND (${input.uploadedBefore ?? null}::timestamptz IS NULL OR d.created_at<${input.uploadedBefore ?? null}::timestamptz)
+          END)
         AND cardinality(terms.words)>0 AND e.search_terms @> terms.words
-      ORDER BY d.created_at DESC,d.id ASC
+      ORDER BY COALESCE(dt.document_date,(d.created_at AT TIME ZONE 'UTC')::date) DESC,d.created_at DESC,d.id ASC
       LIMIT ${maximumDocumentSearchHits + 1}
       FOR NO KEY UPDATE OF d`;
       const actor = await authorize(rows);
