@@ -54,6 +54,8 @@ type LoginSession = {
   // Last time a credential was actually presented; refreshes never move it.
   authenticatedAt?: number;
   method?: SignInMethod;
+  // Random per sign-in; keeps the UI context stable across step-up rotation.
+  context?: string;
 };
 type Outcome<T> = { value: T; error?: never } | { error: Error; value?: never };
 const IDLE = 30 * 60_000;
@@ -194,6 +196,7 @@ export class AuthService implements OnModuleDestroy {
               refreshedAt: now,
               authenticatedAt: now,
               method,
+              context: opaque(),
             },
             until,
           ),
@@ -477,9 +480,14 @@ export class AuthService implements OnModuleDestroy {
     if (result.error) throw result.error;
     return result.value;
   }
-  private contextId(binding: string, subject: string) {
+  private contextId(
+    session: Pick<LoginSession, 'context' | 'provider'>,
+    binding: string,
+  ) {
     return createHmac('sha256', this.config!.encryptionKey)
-      .update(`ui-context\0${binding}\0${subject}`)
+      .update(
+        `ui-context\0${session.context ?? binding}\0${session.provider.user.id}`,
+      )
       .digest('base64url');
   }
   account(id: string | undefined) {
@@ -488,9 +496,9 @@ export class AuthService implements OnModuleDestroy {
       ['account', 'reactivation'],
       async (session, _tx, binding) => ({
         email: session.provider.user.email,
-        // Non-authorizing UI identity; changes on login/session replacement and
-        // cannot reveal a provider subject, session cookie or reusable token.
-        contextId: this.contextId(binding, session.provider.user.id),
+        // Non-authorizing UI identity; changes on each sign-in (not on step-up)
+        // and cannot reveal a provider subject, session cookie or reusable token.
+        contextId: this.contextId(session, binding),
         reauthMethod: session.method ?? 'password',
         ...(session.kind === 'reactivation'
           ? { status: 'deactivated' as const }
@@ -544,9 +552,7 @@ export class AuthService implements OnModuleDestroy {
       config.providerUrl,
       verified.provider.user.id,
       async (state, tx) => {
-        if (
-          contextId !== this.contextId(digest(id!), verified.provider.user.id)
-        )
+        if (contextId !== this.contextId(verified, digest(id!)))
           throw new ForbiddenException();
         const row = await tx.read(digest(id!));
         const current = row
@@ -583,9 +589,7 @@ export class AuthService implements OnModuleDestroy {
       config.providerUrl,
       verified.provider.user.id,
       async (state, tx) => {
-        if (
-          contextId !== this.contextId(digest(id!), verified.provider.user.id)
-        )
+        if (contextId !== this.contextId(verified, digest(id!)))
           throw new ForbiddenException();
         const row = await tx.read(digest(id!));
         const current = row
@@ -618,6 +622,7 @@ export class AuthService implements OnModuleDestroy {
             {
               ...current,
               kind: 'account',
+              context: opaque(),
               generation: next.generation,
               until: now + ABSOLUTE,
               idleUntil: now + IDLE,

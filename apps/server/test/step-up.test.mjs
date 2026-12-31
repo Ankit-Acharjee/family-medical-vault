@@ -244,7 +244,13 @@ test('password confirmation rotates the session id and opens a new 10-minute win
     ReauthRequiredException,
   );
   const before = f.decode(f.store.rows.get(digest(id)));
+  const context = (await f.auth.account(id)).contextId;
   const next = await f.auth.reauthenticate(id, password);
+  assert.equal(
+    (await f.auth.account(next)).contextId,
+    context,
+    'the app keeps its screen state across confirmation',
+  );
   assert.notEqual(next, id);
   assert.equal(f.store.rows.has(digest(id)), false, 'old id is retired');
   const data = f.decode(f.store.rows.get(digest(next)));
@@ -331,9 +337,11 @@ test('Google confirmation rotates only the bound session for the same person', a
   const f = strict(fixture());
   const id = await f.auth.login(email, password);
   age(f, id, 30);
+  const context = (await f.auth.account(id)).contextId;
   const { flow, data, code } = await googleFlow(f, id);
   const result = await f.auth.callback(flow.id, code, data.state, id);
   assert.equal(result.reauth, true);
+  assert.equal((await f.auth.account(result.id)).contextId, context);
   assert.notEqual(result.id, id);
   const next = f.decode(f.store.rows.get(digest(result.id)));
   assert.equal(next.method, 'google');
@@ -394,8 +402,27 @@ test('HTTP confirm-it-is-you: stale step-up returns REAUTH_REQUIRED and keeps th
     assert.notEqual(jar.get('fmv_session'), id);
     const fresh = await (await call('/api/auth/account')).json();
     await auth.principal(jar.get('fmv_session'), false, { fresh: true });
-    assert.ok(fresh.contextId);
+    assert.equal(fresh.contextId, account.contextId);
+    const retried = await call('/api/auth/deactivate', {
+      contextId: account.contextId,
+      confirmed: true,
+    });
+    assert.equal(
+      retried.status,
+      200,
+      'the same request succeeds after confirming',
+    );
   }));
+
+test('a new sign-in gets a different screen context than an older one', async () => {
+  const f = strict(fixture());
+  const first = await f.auth.login(email, password);
+  const second = await f.auth.login(email, password);
+  assert.notEqual(
+    (await f.auth.account(first)).contextId,
+    (await f.auth.account(second)).contextId,
+  );
+});
 
 test('HTTP Google confirmation starts a consent prompt and redirects to fixed fragments', async () =>
   server(async ({ call, jar }) => {

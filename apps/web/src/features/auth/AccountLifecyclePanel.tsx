@@ -161,8 +161,7 @@ export function AccountLifecycleControls({
             Deactivate account
           </h2>
           <p className="mt-1 text-sm leading-6 text-muted-foreground">
-            Temporarily pause access to this app. You can reactivate it later
-            with a fresh verified sign-in.
+            Take a break from the app. Sign in again any time to come back.
           </p>
         </div>
         <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -191,10 +190,9 @@ export function AccountLifecycleControls({
             <DialogHeader>
               <DialogTitle>Deactivate this account?</DialogTitle>
               <DialogDescription>
-                App access will be paused and all active app sessions will be
-                revoked. Your person profile, medical records, access grants,
-                and sharing links will be preserved. Reactivation requires a
-                fresh verified sign-in and is never automatic.
+                You'll be signed out everywhere. Your records, the people you
+                share with and your links stay as they are. To come back, sign
+                in and choose Reactivate.
               </DialogDescription>
             </DialogHeader>
             {(error || localError) && (
@@ -211,9 +209,8 @@ export function AccountLifecycleControls({
                 disabled={pending}
               />
               <span>
-                I understand that app access will be paused and all app sessions
-                will be revoked, while my profile, records, grants, and sharing
-                links remain preserved.
+                I understand I'll be signed out everywhere, and nothing will be
+                deleted.
               </span>
             </label>
             <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
@@ -312,13 +309,12 @@ export function ReactivationPanel({
             Reactivate your account
           </h1>
           <p className="text-sm leading-6 text-muted-foreground">
-            This account is inactive. Your person profile and medical records
-            have not been deleted. You are signed in with a fresh verified
-            sign-in for{' '}
+            Your account is paused. Nothing has been deleted. You're signed in
+            as{' '}
             <span className="break-all font-medium text-foreground">
               {email}
             </span>
-            . Reactivation will not happen automatically.
+            . Choose Reactivate to come back.
           </p>
         </header>
         {error || localError ? (

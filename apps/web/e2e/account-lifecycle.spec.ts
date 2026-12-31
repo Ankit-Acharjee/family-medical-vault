@@ -151,7 +151,7 @@ test('a fresh restricted session hides profile and patient requests until explic
     page.getByRole('heading', { name: 'Reactivate your account' }),
   ).toBeVisible();
   await expect(
-    page.getByText(/You are signed in with a fresh verified sign-in/),
+    page.getByText(/Your account is paused\. Nothing has been deleted/),
   ).toBeVisible();
   expect(api.counts().personReads).toBe(0);
   expect(api.counts().patientReads).toBe(0);
