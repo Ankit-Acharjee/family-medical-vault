@@ -30,8 +30,12 @@ export async function openDocument(
     if (
       (await sheet.isVisible()) &&
       (typeof title === 'string'
-        ? (await sheet.getByRole('heading').textContent()) === title
-        : title.test((await sheet.getByRole('heading').textContent()) ?? ''))
+        ? (await sheet.getByRole('heading', { level: 2 }).textContent()) ===
+          title
+        : title.test(
+            (await sheet.getByRole('heading', { level: 2 }).textContent()) ??
+              '',
+          ))
     )
       return;
     if (await sheet.isVisible()) await page.keyboard.press('Escape');
