@@ -1302,6 +1302,29 @@ h1 {
   color: var(--fmv-danger-text);
   background: var(--fmv-danger-soft);
 }
+.access-check {
+  margin-top: 4px;
+  color: var(--fmv-text-secondary);
+  font-size: 14px;
+  line-height: 22px;
+}
+.access-check > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--fmv-primary-strong);
+  font-weight: 500;
+  cursor: pointer;
+}
+.access-check > p {
+  max-width: 68ch;
+}
+.access-check__code {
+  color: var(--fmv-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
 .segmented {
   display: inline-flex;
   flex-wrap: wrap;

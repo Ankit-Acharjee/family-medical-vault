@@ -22,6 +22,8 @@
 
 **Acceptance check:** A read-only caregiver cannot download/export if that ability is excluded.
 
+**Decision (31 Dec 2026):** caregiver access lasts until removed; only the invitation or request link expires, after at most 7 days. Grant expiry stays in the data model so a manager-approved grant is capped at the earliest expiry of the grants supporting it (see `docs/security/access-control.md`). Migration `20261231000100_caregiver_grants_until_revoked` applied this to live grants without reviving expired or revoked ones.
+
 ## ACCESS-05 — Immediate revocation
 **Requirement:** Each sensitive operation checks current authoritative grants; revoke related application share access where applicable.
 

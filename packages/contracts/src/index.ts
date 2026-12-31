@@ -79,6 +79,7 @@ export type UploadResult = {
 export type AccessProposal = {
   actions: PermissionAction[];
   scope: PermissionScope;
+  /** Link lifetime only; the approved access lasts until removed. */
   expiresInHours: number;
 };
 export type AccessLinkResult = { id: string; token: string; expiresAt: string };
@@ -88,6 +89,8 @@ export type AccessGrantSummary = {
   recipientName: string | null;
   actions: PermissionAction[];
   scope: PermissionScope;
+  scopeName: string | null;
+  /** null means the access lasts until removed. */
   expiresAt: string | null;
   revokedAt: string | null;
 };
@@ -96,6 +99,7 @@ export type AccessInvitationSummary = {
   recipientPersonId: string | null;
   actions: PermissionAction[];
   scope: PermissionScope;
+  scopeName: string | null;
   expiresAt: string;
   state: 'pending' | 'claimed' | 'accepted' | 'revoked';
   recipientName: string | null;

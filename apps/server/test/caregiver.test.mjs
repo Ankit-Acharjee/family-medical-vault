@@ -32,6 +32,7 @@ const paths = {
   approveRequest: `/api/patients/${ids.patient}/access/requests/approve`,
   revokeInvitation: `/api/patients/${ids.patient}/access/invitations/${ids.invitation}/revoke`,
   revokeGrant: `/api/patients/${ids.patient}/access/grants/${ids.grant}/revoke`,
+  categories: '/api/categories',
 };
 const endpoints = [
   ['GET', paths.list, undefined],
@@ -43,6 +44,7 @@ const endpoints = [
   ['POST', paths.approveRequest, { token: secret }],
   ['POST', paths.revokeInvitation, {}],
   ['POST', paths.revokeGrant, {}],
+  ['GET', paths.categories, undefined],
 ];
 
 async function setup(run) {
@@ -79,6 +81,7 @@ async function setup(run) {
     claim: () => ({ id: ids.invitation, state: 'claimed' }),
     approve: () => ({ grantId: ids.grant }),
     revoke: () => ({}),
+    categories: () => ({ categories: [] }),
   };
   for (const [operation, outcome] of Object.entries(outcomes)) {
     service[operation] = async (...args) => {
@@ -148,6 +151,7 @@ test('caregiver routes bind authenticated calls to the live principal and explic
       ['approve', [principal, ids.patient, secret, true]],
       ['revoke', [principal, ids.patient, ids.invitation, true]],
       ['revoke', [principal, ids.patient, ids.grant]],
+      ['categories', [principal]],
     ];
     for (let i = 0; i < endpoints.length; i++) {
       const [method, path, body] = endpoints[i];
@@ -375,6 +379,8 @@ test('authorization denials and unexpected caregiver failures return generic res
     );
     const failedBody = await unavailable.json();
     assert.equal(failedBody.error.code, 'INTERNAL_ERROR');
+    f.failures.set('categories', new ServiceUnavailableException(sensitive));
+    await expect(await f.call('GET', paths.categories, session), 503);
     f.failures.set('inspect', new Error(`${sensitive} ${secret}`));
     const unexpected = await expect(
       await f.call('POST', paths.inspect, session, { token: secret }),

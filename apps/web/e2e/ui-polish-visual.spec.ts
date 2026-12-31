@@ -400,8 +400,8 @@ for (const theme of ['light', 'dark'] as const) {
       for (const label of [
         'Invitation code',
         'Caregiver request code',
-        'Scope',
-        'Expires after hours (1–168)',
+        'What can they see?',
+        'Link works for',
       ]) {
         const control = page.getByLabel(label, { exact: true });
         await expectTouchTarget(control, `${label} at ${viewport.name}`);
@@ -410,7 +410,7 @@ for (const theme of ['light', 'dark'] as const) {
         );
         expect(border, `${label} border`).not.toBe('0px');
       }
-      for (const right of ['view', 'upload']) {
+      for (const right of ['See records', 'Add records']) {
         // The checkbox glyph is small; its whole label is the pointer target.
         const option = page.locator('label').filter({
           has: page.getByRole('checkbox', { name: right, exact: true }),
@@ -419,10 +419,10 @@ for (const theme of ['light', 'dark'] as const) {
       }
       for (const name of [
         'Review invitation',
-        'Claim invitation',
+        'Accept invitation',
         'Approve invitation',
-        'Revoke invitation',
-        'Revoke grant',
+        'Cancel invitation',
+        'Remove access',
         'Create caregiver request',
         'Create invitation',
       ]) {
@@ -441,7 +441,7 @@ for (const theme of ['light', 'dark'] as const) {
       .getByRole('button', { name: 'Create caregiver request' })
       .click();
     await expect(page.getByRole('alert')).toContainText(
-      'Choose at least one right',
+      'Choose at least one thing they can do',
     );
     expect(unexpected, 'unexpected API requests').toEqual([]);
   });

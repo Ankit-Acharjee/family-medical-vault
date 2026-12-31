@@ -80,7 +80,6 @@ export class CaregiverService implements OnModuleDestroy {
     p: string,
     actions: PermissionAction[],
     target: PermissionScope,
-    until?: Date,
     allowTrashedRevocation = false,
   ) {
     const store = new TransactionAccessStore(db),
@@ -99,15 +98,11 @@ export class CaregiverService implements OnModuleDestroy {
       throw new NotFoundException();
     // Revocation must remain possible while content is in Trash. This mode
     // never grants actions or supports invitation/grant creation.
-    const includeTrashed =
-      allowTrashedRevocation && actions.length === 0 && !until;
-    const evaluated = until
-      ? { ...s, now: new Date(Math.max(s.now.getTime(), until.getTime() - 1)) }
-      : s;
+    const includeTrashed = allowTrashedRevocation && actions.length === 0;
     if (
       !['manage', ...actions].every((a) =>
         permissions.allows(
-          evaluated,
+          s,
           a as PermissionAction,
           target,
           resource ?? undefined,
@@ -116,27 +111,41 @@ export class CaregiverService implements OnModuleDestroy {
       )
     )
       throw new NotFoundException();
-    const parentIds =
+    const parents =
       s.patient?.ownerAccountId === s.accountId
         ? []
         : [
             ...new Set(
               ['manage', ...actions].map((a) => {
-                const support = s.grants.find((g) =>
-                  permissions.allows(
-                    { ...evaluated, grants: [g] },
-                    a as PermissionAction,
-                    target,
-                    resource ?? undefined,
-                    includeTrashed,
-                  ),
-                );
+                // Prefer the longest-lived support so the child's cap is as generous as real authority allows.
+                const support = s.grants
+                  .filter((g) =>
+                    permissions.allows(
+                      { ...s, grants: [g] },
+                      a as PermissionAction,
+                      target,
+                      resource ?? undefined,
+                      includeTrashed,
+                    ),
+                  )
+                  .sort(
+                    (x, y) =>
+                      (y.expiresAt?.getTime() ?? Number.MAX_SAFE_INTEGER) -
+                      (x.expiresAt?.getTime() ?? Number.MAX_SAFE_INTEGER),
+                  )[0];
                 if (!support) throw new NotFoundException();
-                return support.id;
+                return support;
               }),
             ),
           ];
-    return { accountId: s.accountId!, parentIds };
+    const expiries = parents.flatMap((g) =>
+      g.expiresAt ? [g.expiresAt.getTime()] : [],
+    );
+    return {
+      accountId: s.accountId!,
+      parentIds: parents.map((g) => g.id),
+      cap: expiries.length ? new Date(Math.min(...expiries)) : null,
+    };
   }
   async create(principal: Principal, p: string | null, input: unknown) {
     const proposal = validateProposal(input);
@@ -146,14 +155,7 @@ export class CaregiverService implements OnModuleDestroy {
         now = await clock(db),
         expiresAt = new Date(now.getTime() + proposal.expiresInHours * 3600000);
       if (p)
-        await this.delegate(
-          db,
-          principal,
-          p,
-          proposal.actions,
-          proposal.scope,
-          expiresAt,
-        );
+        await this.delegate(db, principal, p, proposal.actions, proposal.scope);
       const { token, tokenHash } = generateInvitationToken(),
         id = randomUUID(),
         kind = p ? 'invitation' : 'request',
@@ -194,9 +196,10 @@ export class CaregiverService implements OnModuleDestroy {
         (Row & {
           requesterName: string | null;
           requesterPersonId: string | null;
+          scopeName: string | null;
         })[]
       >(
-        `SELECT ${columns},(SELECT display_name FROM fmv.persons WHERE owner_account_id=i.issuer_account_id) AS "requesterName",(SELECT id FROM fmv.persons WHERE owner_account_id=i.issuer_account_id) AS "requesterPersonId" FROM fmv.access_invitations i WHERE token_hash=$1`,
+        `SELECT ${columns},(SELECT name FROM fmv.document_categories WHERE id=i.category_id) AS "scopeName",(SELECT display_name FROM fmv.persons WHERE owner_account_id=i.issuer_account_id) AS "requesterName",(SELECT id FROM fmv.persons WHERE owner_account_id=i.issuer_account_id) AS "requesterPersonId" FROM fmv.access_invitations i WHERE token_hash=$1`,
         hash,
       );
       if (!r || r.state !== 'pending' || r.expiresAt <= (await clock(db)))
@@ -205,6 +208,8 @@ export class CaregiverService implements OnModuleDestroy {
         kind: r.kind,
         actions: r.actions,
         scope: scope(r),
+        // Request document IDs are untrusted; naming them would reveal whether a private document exists.
+        scopeName: r.scopeKind === 'category' ? r.scopeName : null,
         expiresAt: r.expiresAt.toISOString(),
         requesterName: r.requesterName,
         requesterPersonId: r.requesterPersonId,
@@ -232,15 +237,17 @@ export class CaregiverService implements OnModuleDestroy {
           documentId: string | null;
           recipientName: string | null;
           recipientPersonId: string | null;
+          scopeName: string | null;
         })[]
       >(
-        `SELECT id,actions,scope_kind AS "scopeKind",category_id AS "categoryId",document_id AS "documentId",expires_at AS "expiresAt",revoked_at AS "revokedAt",(SELECT display_name FROM fmv.persons WHERE owner_account_id=g.grantee_account_id) AS "recipientName",(SELECT id FROM fmv.persons WHERE owner_account_id=g.grantee_account_id) AS "recipientPersonId" FROM fmv.access_grants g WHERE patient_id=$1::uuid ORDER BY created_at DESC,id`,
+        `SELECT id,actions,(CASE WHEN g.scope_kind='category' THEN (SELECT name FROM fmv.document_categories WHERE id=g.category_id) WHEN g.scope_kind='document' THEN (SELECT COALESCE(display_title,title) FROM fmv.documents WHERE id=g.document_id AND patient_id=g.patient_id) END) AS "scopeName",scope_kind AS "scopeKind",category_id AS "categoryId",document_id AS "documentId",expires_at AS "expiresAt",revoked_at AS "revokedAt",(SELECT display_name FROM fmv.persons WHERE owner_account_id=g.grantee_account_id) AS "recipientName",(SELECT id FROM fmv.persons WHERE owner_account_id=g.grantee_account_id) AS "recipientPersonId" FROM fmv.access_grants g WHERE patient_id=$1::uuid ORDER BY created_at DESC,id`,
         p,
       );
       const rows = await db.$queryRawUnsafe<
         (Row & {
           recipientName: string | null;
           recipientPersonId: string | null;
+          scopeName: string | null;
         })[]
       >(
         `SELECT ${columns
@@ -248,7 +255,7 @@ export class CaregiverService implements OnModuleDestroy {
           .map((c) => (c.trim().startsWith('id') ? 'i.' + c : c))
           .join(
             ',',
-          )},(SELECT display_name FROM fmv.persons WHERE owner_account_id=i.recipient_account_id) AS "recipientName",(SELECT id FROM fmv.persons WHERE owner_account_id=i.recipient_account_id) AS "recipientPersonId" FROM fmv.access_invitations i WHERE patient_id=$1::uuid ORDER BY created_at DESC,id`,
+          )},(CASE WHEN i.scope_kind='category' THEN (SELECT name FROM fmv.document_categories WHERE id=i.category_id) WHEN i.scope_kind='document' THEN (SELECT COALESCE(display_title,title) FROM fmv.documents WHERE id=i.document_id AND patient_id=i.patient_id) END) AS "scopeName",(SELECT display_name FROM fmv.persons WHERE owner_account_id=i.recipient_account_id) AS "recipientName",(SELECT id FROM fmv.persons WHERE owner_account_id=i.recipient_account_id) AS "recipientPersonId" FROM fmv.access_invitations i WHERE patient_id=$1::uuid ORDER BY created_at DESC,id`,
         p,
       );
       current = await permissions.snapshot(principal, p);
@@ -278,6 +285,7 @@ export class CaregiverService implements OnModuleDestroy {
             recipientPersonId: g.recipientPersonId,
             actions: g.actions,
             scope: scope(g),
+            scopeName: g.scopeName,
             expiresAt: g.expiresAt?.toISOString() ?? null,
             revokedAt: g.revokedAt?.toISOString() ?? null,
           })),
@@ -287,6 +295,7 @@ export class CaregiverService implements OnModuleDestroy {
             id: r.id,
             actions: r.actions,
             scope: scope(r),
+            scopeName: r.scopeName,
             expiresAt: r.expiresAt.toISOString(),
             state: r.state,
             recipientName: r.recipientName,
@@ -318,14 +327,11 @@ export class CaregiverService implements OnModuleDestroy {
         (!request && r.patientId !== p)
       )
         throw new NotFoundException();
-      const { accountId: actorId, parentIds } = await this.delegate(
-        db,
-        principal,
-        p,
-        r.actions,
-        scope(r),
-        r.expiresAt,
-      );
+      const {
+        accountId: actorId,
+        parentIds,
+        cap,
+      } = await this.delegate(db, principal, p, r.actions, scope(r));
       if (actorId === r.recipientAccountId) throw new NotFoundException();
       if (!request) {
         const issuerStore = new TransactionAccessStore(db);
@@ -338,12 +344,7 @@ export class CaregiverService implements OnModuleDestroy {
         if (
           !['manage', ...r.actions].every((a) =>
             permissions.allows(
-              {
-                ...s,
-                now: new Date(
-                  Math.max(s.now.getTime(), r.expiresAt.getTime() - 1),
-                ),
-              },
+              s,
               a as PermissionAction,
               scope(r),
               resource ?? undefined,
@@ -353,7 +354,7 @@ export class CaregiverService implements OnModuleDestroy {
           throw new NotFoundException();
       }
       const grantId = randomUUID();
-      await db.$executeRaw`INSERT INTO fmv.access_grants(id,patient_id,grantee_account_id,issuer_account_id,actions,scope_kind,category_id,document_id,expires_at) VALUES (${grantId}::uuid,${p}::uuid,${r.recipientAccountId}::uuid,${actorId}::uuid,${r.actions}::text[],${r.scopeKind},${r.categoryId}::uuid,${r.documentId}::uuid,${r.expiresAt.toISOString()}::timestamptz)`;
+      await db.$executeRaw`INSERT INTO fmv.access_grants(id,patient_id,grantee_account_id,issuer_account_id,actions,scope_kind,category_id,document_id,expires_at) VALUES (${grantId}::uuid,${p}::uuid,${r.recipientAccountId}::uuid,${actorId}::uuid,${r.actions}::text[],${r.scopeKind},${r.categoryId}::uuid,${r.documentId}::uuid,${cap?.toISOString() ?? null}::timestamptz)`;
       for (const parent of parentIds)
         await db.$executeRaw`INSERT INTO fmv.access_grant_dependencies(patient_id,grant_id,parent_grant_id) VALUES (${p}::uuid,${grantId}::uuid,${parent}::uuid)`;
       await db.$executeRaw`UPDATE fmv.access_invitations SET state='accepted',patient_id=${p}::uuid WHERE id=${r.id}::uuid`;
@@ -377,15 +378,7 @@ export class CaregiverService implements OnModuleDestroy {
           p,
         );
         if (!r) throw new NotFoundException();
-        const a = await this.delegate(
-          db,
-          principal,
-          p,
-          [],
-          scope(r),
-          undefined,
-          true,
-        );
+        const a = await this.delegate(db, principal, p, [], scope(r), true);
         if (r.state === 'accepted') throw new NotFoundException();
         if (r.state === 'revoked') return {};
         const changed =
@@ -403,15 +396,7 @@ export class CaregiverService implements OnModuleDestroy {
         }[]
       >`SELECT grantee_account_id AS "granteeAccountId",scope_kind AS "scopeKind",category_id AS "categoryId",document_id AS "documentId" FROM fmv.access_grants WHERE id=${id}::uuid AND patient_id=${p}::uuid`;
       if (!g) throw new NotFoundException();
-      const a = await this.delegate(
-        db,
-        principal,
-        p,
-        [],
-        scope(g),
-        undefined,
-        true,
-      );
+      const a = await this.delegate(db, principal, p, [], scope(g), true);
       // Revoke only grants derived from this exact authority; unrelated independent
       // grants for the same caregiver remain intact. Expiry cannot exceed parents.
       // Keep denial and all corresponding events atomic without one database
@@ -428,6 +413,16 @@ export class CaregiverService implements OnModuleDestroy {
       ) INSERT INTO fmv.access_events(id,patient_id,actor_account_id,kind,grant_id)
         SELECT pg_catalog.gen_random_uuid(),patient_id,${a.accountId}::uuid,'grant.revoked',id FROM revoked`;
       return {};
+    });
+  }
+  // Global taxonomy only; never patient data.
+  async categories(principal: Principal) {
+    return this.tx(async (db) => {
+      await actor(db, principal);
+      const categories = await db.$queryRaw<
+        { id: string; name: string }[]
+      >`SELECT id,name FROM fmv.document_categories ORDER BY name,id`;
+      return { categories };
     });
   }
   async onModuleDestroy() {

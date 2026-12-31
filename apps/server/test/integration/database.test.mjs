@@ -19,7 +19,15 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { Buffer } from 'node:buffer';
 import { createHash, randomUUID } from 'node:crypto';
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  cp,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -242,7 +250,10 @@ test('disposable PostgreSQL migration and runtime security lifecycle', async (t)
         path.join(tmpdir(), 'fmv-upgrade-'),
       );
       const upgradeAccount = randomUUID(),
-        upgradePerson = randomUUID();
+        upgradePerson = randomUUID(),
+        upgradeGrantee = randomUUID();
+      const untilRevoked = '20261231000100_caregiver_grants_until_revoked';
+      const legacyGrants = {};
       const upgradeDocument = randomUUID(),
         upgradeUpload = randomUUID();
       const upgradeKey = randomUUID().replaceAll('-', '');
@@ -291,6 +302,11 @@ test('disposable PostgreSQL migration and runtime security lifecycle', async (t)
           'INSERT INTO fmv.persons(id,owner_account_id,display_name) VALUES($1::uuid,$2::uuid,$3)',
           [upgradePerson, upgradeAccount, 'Retained upgrade fixture'],
         );
+        await query(
+          owner,
+          'INSERT INTO fmv.app_accounts(id,issuer,subject) VALUES($1::uuid,$2,$3)',
+          [upgradeGrantee, 'https://upgrade.example.test', 'upgrade-grantee'],
+        );
         for (const name of [
           '20261110000100_patient_permissions',
           '20261110000200_document_intake',
@@ -330,6 +346,112 @@ test('disposable PostgreSQL migration and runtime security lifecycle', async (t)
           ],
         );
         await upgradeObjects.put(upgradeKey, upgradeBytes, 'application/pdf');
+        for (const name of await readdir(
+          path.join(server, 'prisma/migrations'),
+        ))
+          if (/^\d{14}_/.test(name) && name !== untilRevoked)
+            await cp(
+              path.join(server, 'prisma/migrations', name),
+              path.join(migrations, name),
+              { recursive: true },
+            );
+        assert.equal(
+          prisma(ownerUrl, ['migrate', 'deploy', '--config', config]),
+          0,
+          'Every migration before caregiver grants until revoked must deploy',
+        );
+        // Legacy grants carried the invitation expiry; seed each shape the backfill must handle.
+        const legacy = await connect(runtimeUrl);
+        const hours = (n) => new Date(Date.now() + n * 3600000);
+        const seed = async (
+          key,
+          expiresAt,
+          revokedAt = null,
+          parent = null,
+        ) => {
+          legacyGrants[key] = randomUUID();
+          await query(
+            legacy,
+            `INSERT INTO fmv.access_grants(id,patient_id,grantee_account_id,issuer_account_id,actions,scope_kind,expires_at,revoked_at,created_at)
+            VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,ARRAY['view','manage'],'patient',$5,$6,statement_timestamp()-interval '2 days')`,
+            [
+              legacyGrants[key],
+              upgradePerson,
+              upgradeGrantee,
+              upgradeAccount,
+              expiresAt,
+              revokedAt,
+            ],
+          );
+          if (parent)
+            await query(
+              legacy,
+              'INSERT INTO fmv.access_grant_dependencies(patient_id,grant_id,parent_grant_id) VALUES($1::uuid,$2::uuid,$3::uuid)',
+              [upgradePerson, legacyGrants[key], legacyGrants[parent]],
+            );
+        };
+        await seed('live', hours(2));
+        await seed('expired', hours(-1));
+        await seed('revoked', hours(2), hours(-1));
+        await seed('ownerChild', hours(1), null, 'live');
+        await seed('staleParent', hours(3), null, 'expired');
+        await seed('cappedChild', hours(1), null, 'staleParent');
+        await seed('revokedParent', hours(5), hours(-1));
+        await seed('orphanChild', hours(1), null, 'revokedParent');
+        legacyGrants.before = (
+          await query(
+            legacy,
+            'SELECT id,expires_at FROM fmv.access_grants WHERE patient_id=$1::uuid',
+            [upgradePerson],
+          )
+        ).rows;
+        // Test clusters run the owner as superuser, which bypasses RLS. Re-own the
+        // tables to a NOBYPASSRLS role in a rolled-back transaction to prove the
+        // backfill's temporary policies are what let it change rows.
+        const body = (
+          await readFile(
+            path.join(
+              server,
+              'prisma/migrations',
+              untilRevoked,
+              'migration.sql',
+            ),
+            'utf8',
+          )
+        )
+          .replace(/^BEGIN;$/m, '')
+          .replace(/^COMMIT;$/m, '');
+        await query(owner, 'BEGIN');
+        try {
+          await query(
+            owner,
+            'CREATE ROLE fmv_rls_probe NOLOGIN NOSUPERUSER NOBYPASSRLS',
+          );
+          await query(owner, 'GRANT USAGE ON SCHEMA fmv TO fmv_rls_probe');
+          for (const table of ['access_grants', 'access_grant_dependencies'])
+            await query(
+              owner,
+              `ALTER TABLE fmv.${table} OWNER TO fmv_rls_probe`,
+            );
+          await query(owner, 'SET LOCAL ROLE fmv_rls_probe');
+          await query(owner, body);
+          await query(owner, 'RESET ROLE');
+          const probed = await query(
+            owner,
+            'SELECT count(*)::integer AS n FROM fmv.access_grants g JOIN unnest($1::uuid[],$2::timestamptz[]) b(id,e) ON b.id=g.id WHERE g.expires_at IS DISTINCT FROM b.e',
+            [
+              legacyGrants.before.map((row) => row.id),
+              legacyGrants.before.map((row) => row.expires_at),
+            ],
+          );
+          assert.equal(
+            probed.rows[0].n,
+            3,
+            'A NOBYPASSRLS owner must still backfill rows',
+          );
+        } finally {
+          await owner.query('ROLLBACK');
+        }
       } finally {
         await rm(upgradeDirectory, { recursive: true, force: true });
       }
@@ -345,7 +467,7 @@ test('disposable PostgreSQL migration and runtime security lifecycle', async (t)
         );
         assert.equal(
           result.rowCount,
-          36,
+          37,
           'All reviewed foundation through account lifecycle migrations must exist',
         );
         assert.equal(
@@ -353,11 +475,69 @@ test('disposable PostgreSQL migration and runtime security lifecycle', async (t)
             .map((row) => row.migration_name)
             .sort()
             .join(','),
-          '20261105000100_foundation,20261105000300_auth_sessions,20261105000400_person_identity,20261110000100_patient_permissions,20261110000200_document_intake,20261110000300_caregiver_approvals,20261111000100_object_generations,20261111000200_patient_object_layout,20261112000100_document_display_titles,20261112000200_document_trash,20261113000100_saved_extractions,20261113000200_extraction_search,20261114000100_saved_metadata,20261114000200_clinical_review,20261115000100_clinical_withdrawal,20261115000200_diagnosis_statements,20261115000300_medication_source_fields,20261115000400_processing_consent,20261116000100_pdf_pages_ocr,20261116000200_measurement_comparability,20261117000100_manual_readings,20261117000200_medication_reconciliation,20261117000300_medication_source_identity,20261117000400_medication_inventory,20261117000500_medication_schedules,20261118000100_summary_exports,20261118000200_temporary_links,20261118000300_private_emergency,20261118000400_managed_profiles,20261119000100_profile_activation,20261119000200_access_activity_index,20261119000300_security_activity_indexes,20261122000100_link_revocation_outbox,20261123000100_ledger_ciphertext_staging,20261130000100_account_lifecycle,20261201000100_emergency_qr',
+          '20261105000100_foundation,20261105000300_auth_sessions,20261105000400_person_identity,20261110000100_patient_permissions,20261110000200_document_intake,20261110000300_caregiver_approvals,20261111000100_object_generations,20261111000200_patient_object_layout,20261112000100_document_display_titles,20261112000200_document_trash,20261113000100_saved_extractions,20261113000200_extraction_search,20261114000100_saved_metadata,20261114000200_clinical_review,20261115000100_clinical_withdrawal,20261115000200_diagnosis_statements,20261115000300_medication_source_fields,20261115000400_processing_consent,20261116000100_pdf_pages_ocr,20261116000200_measurement_comparability,20261117000100_manual_readings,20261117000200_medication_reconciliation,20261117000300_medication_source_identity,20261117000400_medication_inventory,20261117000500_medication_schedules,20261118000100_summary_exports,20261118000200_temporary_links,20261118000300_private_emergency,20261118000400_managed_profiles,20261119000100_profile_activation,20261119000200_access_activity_index,20261119000300_security_activity_indexes,20261122000100_link_revocation_outbox,20261123000100_ledger_ciphertext_staging,20261130000100_account_lifecycle,20261201000100_emergency_qr,20261231000100_caregiver_grants_until_revoked',
         );
         assert.ok(result.rows.every((row) => row.finished && row.active));
       }
       await baseline();
+      const grantExpiries = async () => {
+        const reader = await connect(runtimeUrl);
+        const rows = (
+          await query(
+            reader,
+            'SELECT id,expires_at FROM fmv.access_grants WHERE patient_id=$1::uuid',
+            [upgradePerson],
+          )
+        ).rows;
+        return Object.fromEntries(
+          rows.map((row) => [row.id, row.expires_at?.toISOString() ?? null]),
+        );
+      };
+      const migrated = await grantExpiries();
+      const legacyBefore = Object.fromEntries(
+        legacyGrants.before.map((row) => [
+          row.id,
+          row.expires_at.toISOString(),
+        ]),
+      );
+      const g = (key) => legacyGrants[key];
+      assert.equal(
+        migrated[g('live')],
+        null,
+        'Owner-issued grant is open-ended',
+      );
+      assert.equal(migrated[g('ownerChild')], null, 'Child of open parent');
+      assert.equal(migrated[g('expired')], legacyBefore[g('expired')]);
+      assert.equal(migrated[g('revoked')], legacyBefore[g('revoked')]);
+      assert.equal(migrated[g('staleParent')], legacyBefore[g('staleParent')]);
+      assert.equal(
+        migrated[g('cappedChild')],
+        legacyBefore[g('staleParent')],
+        'Delegated child is capped at its parent expiry',
+      );
+      assert.equal(
+        migrated[g('orphanChild')],
+        legacyBefore[g('orphanChild')],
+        'A live child of a revoked parent is not extended',
+      );
+      assert.equal(
+        Object.keys(migrated).filter((id) => migrated[id] !== legacyBefore[id])
+          .length,
+        3,
+        'The backfill must actually change rows despite FORCE RLS',
+      );
+      await query(
+        owner,
+        await readFile(
+          path.join(server, 'prisma/migrations', untilRevoked, 'migration.sql'),
+          'utf8',
+        ),
+      );
+      assert.deepEqual(
+        await grantExpiries(),
+        migrated,
+        'Re-running the backfill changes nothing',
+      );
       const retained = await query(
         owner,
         'SELECT id,owner_account_id,display_name,storage_namespace FROM fmv.persons WHERE id=$1::uuid',
@@ -2001,8 +2181,19 @@ test('disposable PostgreSQL migration and runtime security lifecycle', async (t)
             vault.caregiverAccountId,
           );
           assert.equal(
-            grant.rows[0].expires_at.toISOString(),
-            invitation.expiresAt,
+            grant.rows[0].expires_at,
+            null,
+            'Owner-approved access lasts until removed',
+          );
+          await query(
+            owner,
+            "UPDATE fmv.access_invitations SET created_at=statement_timestamp()-interval '2 hours',expires_at=statement_timestamp()-interval '1 hour' WHERE id=$1::uuid",
+            [invitation.id],
+          );
+          await permissions.require(
+            vault.caregiverPrincipal,
+            vault.patientId,
+            'view',
           );
           const revokedAuditBefore = await query(
             runtime,
@@ -2074,6 +2265,58 @@ test('disposable PostgreSQL migration and runtime security lifecycle', async (t)
           assert.equal(
             (await first.inspect(vault.ownerPrincipal, request.token)).kind,
             'request',
+          );
+          const categoryName = (
+            await query(
+              runtime,
+              'SELECT name FROM fmv.document_categories WHERE id=$1::uuid',
+              [vault.categoryId],
+            )
+          ).rows[0].name;
+          const categoryRequest = await second.create(
+            vault.caregiverPrincipal,
+            null,
+            {
+              ...proposal,
+              scope: { kind: 'category', categoryId: vault.categoryId },
+            },
+          );
+          assert.equal(
+            (await first.inspect(vault.ownerPrincipal, categoryRequest.token))
+              .scopeName,
+            categoryName,
+          );
+          // A request's document ID is untrusted: never name it, even when it exists.
+          const documentRequest = await second.create(
+            vault.caregiverPrincipal,
+            null,
+            {
+              ...proposal,
+              scope: { kind: 'document', documentId: vault.documentId },
+            },
+          );
+          assert.equal(
+            (await first.inspect(vault.ownerPrincipal, documentRequest.token))
+              .scopeName,
+            null,
+          );
+          // The category list is global taxonomy, open to any signed-in person.
+          const listed = await first.categories(vault.strangerPrincipal);
+          assert.ok(
+            listed.categories.some(
+              (c) => c.id === vault.categoryId && c.name === categoryName,
+            ),
+          );
+          assert.ok(
+            listed.categories.every(
+              (c) => Object.keys(c).sort().join() === 'id,name',
+            ),
+          );
+          await accessDenied(() =>
+            first.categories({
+              issuer: 'https://unknown.example.test',
+              subject: 'no-account',
+            }),
           );
           await accessDenied(() =>
             permissions.require(
@@ -2383,6 +2626,18 @@ test('disposable PostgreSQL migration and runtime security lifecycle', async (t)
               (row) => row.id === hiddenInvitation.id,
             ),
           );
+          const names = (
+            await query(
+              runtime,
+              'SELECT (SELECT name FROM fmv.document_categories WHERE id=$1::uuid) AS category,(SELECT COALESCE(display_title,title) FROM fmv.documents WHERE id=$2::uuid) AS document',
+              [vault.categoryId, vault.documentId],
+            )
+          ).rows[0];
+          for (const row of [...managerList.grants, ...managerList.invitations])
+            assert.equal(
+              row.scopeName,
+              row.scope.kind === 'category' ? names.category : names.document,
+            );
           for (const row of [
             ...managerList.grants,
             ...managerList.invitations,
@@ -2483,16 +2738,52 @@ test('disposable PostgreSQL migration and runtime security lifecycle', async (t)
             'export',
             { kind: 'document', documentId: vault.documentId },
           );
+          const childExpiry = async (id) =>
+            (
+              await query(
+                runtime,
+                'SELECT expires_at FROM fmv.access_grants WHERE id=$1::uuid',
+                [id],
+              )
+            ).rows[0].expires_at;
+          const delegatedChild = async () => {
+            const link = await service.create(
+              vault.caregiverPrincipal,
+              vault.patientId,
+              proposal,
+            );
+            await other.claim(vault.strangerPrincipal, link.token);
+            return (
+              await service.approve(
+                vault.caregiverPrincipal,
+                vault.patientId,
+                link.id,
+              )
+            ).grantId;
+          };
+          // A delegate can pass on no more time than they hold, whatever the link lifetime.
           const short = await insertGrant(runtime, vault, {
             actions: ['manage', 'view'],
             scopeKind: 'category',
             categoryId: vault.categoryId,
             expiresAt: new Date(Date.now() + 30 * 60000),
           });
-          await accessDenied(() =>
-            service.create(vault.caregiverPrincipal, vault.patientId, proposal),
+          const shortChild = await delegatedChild();
+          assert.equal(
+            (await childExpiry(shortChild)).toISOString(),
+            short.expiresAt.toISOString(),
           );
           await service.revoke(vault.ownerPrincipal, vault.patientId, short.id);
+          assert.notEqual(
+            (
+              await query(
+                runtime,
+                'SELECT revoked_at FROM fmv.access_grants WHERE id=$1::uuid',
+                [shortChild],
+              )
+            ).rows[0].revoked_at,
+            null,
+          );
           for (const shortAction of ['manage', 'view']) {
             const supports = [];
             for (const action of ['manage', 'view'])
@@ -2507,12 +2798,13 @@ test('disposable PostgreSQL migration and runtime security lifecycle', async (t)
                   ),
                 }),
               );
-            await accessDenied(() =>
-              service.create(
-                vault.caregiverPrincipal,
-                vault.patientId,
-                proposal,
-              ),
+            const capped = await delegatedChild();
+            assert.equal(
+              (await childExpiry(capped)).toISOString(),
+              supports[
+                shortAction === 'manage' ? 0 : 1
+              ].expiresAt.toISOString(),
+              'Two parents cap the child at the earliest expiry',
             );
             for (const support of supports)
               await service.revoke(
@@ -2521,6 +2813,57 @@ test('disposable PostgreSQL migration and runtime security lifecycle', async (t)
                 support.id,
               );
           }
+          // Support choice prefers an open-ended parent over a short one.
+          const shortManage = await insertGrant(runtime, vault, {
+            actions: ['manage', 'view'],
+            scopeKind: 'category',
+            categoryId: vault.categoryId,
+            expiresAt: new Date(Date.now() + 30 * 60000),
+          });
+          const openManage = await insertGrant(runtime, vault, {
+            actions: ['manage', 'view'],
+            scopeKind: 'category',
+            categoryId: vault.categoryId,
+          });
+          const openChild = await delegatedChild();
+          assert.equal(await childExpiry(openChild), null);
+          assert.deepEqual(
+            (
+              await query(
+                runtime,
+                'SELECT parent_grant_id FROM fmv.access_grant_dependencies WHERE grant_id=$1::uuid',
+                [openChild],
+              )
+            ).rows.map((row) => row.parent_grant_id),
+            [openManage.id],
+          );
+          // Revoking the open-ended parent cascades to the open-ended child at once.
+          const before = await access.load(
+            vault.strangerPrincipal,
+            vault.patientId,
+          );
+          await service.revoke(
+            vault.ownerPrincipal,
+            vault.patientId,
+            openManage.id,
+          );
+          await accessDenied(() =>
+            permissions.require(
+              vault.strangerPrincipal,
+              vault.patientId,
+              'view',
+              { kind: 'category', categoryId: vault.categoryId },
+            ),
+          );
+          assert.ok(
+            before.grants.some((row) => row.id === openChild),
+            'The pre-revocation snapshot held the child',
+          );
+          await service.revoke(
+            vault.ownerPrincipal,
+            vault.patientId,
+            shortManage.id,
+          );
           const supports = [];
           for (const action of ['manage', 'view'])
             supports.push(

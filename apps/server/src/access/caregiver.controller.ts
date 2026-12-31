@@ -57,6 +57,9 @@ export class CaregiverController {
       throw e;
     }
   }
+  @Get('categories') async categories(@Req() req: Request) {
+    return this.access.categories(await this.principal(req));
+  }
   @Get('patients/:patientId/access') async list(
     @Req() req: Request,
     @Param('patientId') p: string,

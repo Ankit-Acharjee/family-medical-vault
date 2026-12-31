@@ -58,6 +58,7 @@ test('OpenAPI documents implemented health, authentication, patient and vault ro
           '/api/profile-activation/inspect',
           '/api/profile-activation/claim',
           '/api/profile-activation/status',
+          '/api/categories',
         ].includes(path) ||
         [
           '/api/sharing/open',

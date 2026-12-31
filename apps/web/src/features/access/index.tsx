@@ -18,6 +18,15 @@ import {
   clearIncomingLink,
   getIncomingLink,
 } from './incoming-link';
+import {
+  accessLasts,
+  actionLabels,
+  actionList,
+  checkCode,
+  linkExpiry,
+  linkLifetimes,
+  scopeText,
+} from './labels';
 
 const patientPath = (id: string) =>
   `/api/patients/${encodeURIComponent(id)}/access`;
@@ -27,11 +36,13 @@ type Inspection = {
   kind: 'invitation' | 'request';
   actions: PermissionAction[];
   scope: PermissionScope;
+  scopeName: string | null;
   expiresAt: string;
   requesterName: string | null;
   requesterPersonId: string | null;
   token: string;
 };
+type Option = { id: string; name: string };
 const record = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v);
 class RequestError extends Error {
@@ -52,13 +63,6 @@ function errorText(e: unknown) {
   return e instanceof RequestError && [401, 403, 404].includes(e.status)
     ? 'This action is unavailable for your current access.'
     : 'The request could not be completed. Please try again.';
-}
-function scopeLabel(scope: PermissionScope) {
-  return scope.kind === 'patient'
-    ? 'Whole patient profile'
-    : scope.kind === 'category'
-      ? `Category ${scope.categoryId}`
-      : `Document ${scope.documentId}`;
 }
 function validScope(value: unknown): value is PermissionScope {
   return (
@@ -83,13 +87,31 @@ function actions(value: unknown): value is PermissionAction[] {
     )
   );
 }
+const optionalName = (v: unknown) =>
+  v === undefined || v === null || typeof v === 'string';
+const nameOf = (v: unknown) => (typeof v === 'string' && v ? v : null);
+const personOf = (v: unknown) =>
+  typeof v === 'string' && uuid.test(v) ? v : null;
+function validOptions(value: unknown, key: string, label: string) {
+  if (!record(value) || !Array.isArray(value[key])) return null;
+  const options: Option[] = [];
+  for (const row of value[key] as unknown[]) {
+    if (!record(row) || typeof row.id !== 'string' || !uuid.test(row.id))
+      return null;
+    const name = row[label];
+    if (typeof name !== 'string' || !name.trim()) return null;
+    options.push({ id: row.id, name });
+  }
+  return options;
+}
 export function validList(value: unknown): value is FamilyAccessResult {
   const common = (v: unknown): v is Record<string, unknown> =>
     record(v) &&
     typeof v.id === 'string' &&
     !!v.id &&
     actions(v.actions) &&
-    validScope(v.scope);
+    validScope(v.scope) &&
+    optionalName(v.scopeName);
   return (
     record(value) &&
     Array.isArray(value.grants) &&
@@ -111,6 +133,41 @@ export function validList(value: unknown): value is FamilyAccessResult {
     )
   );
 }
+const invitationStatus = {
+  pending: 'Waiting to be opened',
+  claimed: 'Ready for your approval',
+  accepted: 'Added',
+  revoked: 'Cancelled',
+} as const;
+function CheckIdentity({ personId }: { personId: string | null }) {
+  if (!personId)
+    return (
+      <p className="muted-copy">
+        We can't show a check code for this person yet.
+      </p>
+    );
+  return (
+    <details className="access-check">
+      <summary>Check it's really them</summary>
+      <p>
+        Their check code is{' '}
+        <strong className="access-check__code">{checkCode(personId)}</strong>.
+        Ask them to read out the code on their screen. If it doesn't match,
+        don't approve.
+      </p>
+    </details>
+  );
+}
+function OwnCheckCode({ personId }: { personId: string | null }) {
+  if (!personId) return null;
+  return (
+    <p className="muted-copy">
+      Your check code is{' '}
+      <strong className="access-check__code">{checkCode(personId)}</strong>. If
+      they ask, read it to them so they know it's really you.
+    </p>
+  );
+}
 export function FamilyAccessPanel() {
   const { selectedPatient } = usePatientContext();
   return (
@@ -126,8 +183,10 @@ export function FamilyAccessPanel() {
 }
 
 function FamilyAccessContent() {
-  const { selectedPatient } = usePatientContext();
+  const { selectedPatient, patients } = usePatientContext();
   const patientId = selectedPatient?.id ?? null;
+  const ownPersonId = patients.find((p) => p.relationship === 'self')?.id;
+  const selfId = ownPersonId && uuid.test(ownPersonId) ? ownPersonId : null;
   const canManage = !!selectedPatient?.capabilities.some(
     (c) => c.action === 'manage',
   );
@@ -150,7 +209,11 @@ function FamilyAccessContent() {
     'patient',
   );
   const [scopeId, setScopeId] = useState('');
-  const [hours, setHours] = useState('24');
+  const [lifetime, setLifetime] = useState(168);
+  const [categories, setCategories] = useState<Option[] | null>(null);
+  const [documents, setDocuments] = useState<Option[] | null>(null);
+  const [optionsError, setOptionsError] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [link, setLink] = useState<{
     kind: 'invite' | 'request';
     value: AccessLinkResult;
@@ -214,6 +277,34 @@ function FamilyAccessContent() {
       });
     return () => controller.abort();
   }, [patientId, canManage, revision]);
+  useEffect(() => {
+    if (kind === 'patient') return;
+    const controller = new AbortController();
+    const path =
+      kind === 'category'
+        ? '/api/categories'
+        : patientId
+          ? `/api/patients/${encodeURIComponent(patientId)}/documents`
+          : null;
+    if (!path) return;
+    setOptionsError(false);
+    void call(path, { signal: controller.signal })
+      .then((r) => r.json() as Promise<unknown>)
+      .then((value) => {
+        const options =
+          kind === 'category'
+            ? validOptions(value, 'categories', 'name')
+            : validOptions(value, 'documents', 'title');
+        if (!options) throw new Error();
+        if (controller.signal.aborted) return;
+        if (kind === 'category') setCategories(options);
+        else setDocuments(options);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setOptionsError(true);
+      });
+    return () => controller.abort();
+  }, [kind, patientId]);
   useEffect(
     () => () => {
       action.current?.abort();
@@ -268,17 +359,17 @@ function FamilyAccessContent() {
       }
     }
   }
+  const options = kind === 'category' ? categories : documents;
+  const chosenName =
+    kind === 'patient'
+      ? null
+      : (options?.find((o) => o.id === scopeId)?.name ?? null);
   function proposal(): AccessProposal | null {
-    const expiry = Number(hours);
-    if (
-      !chosen.length ||
-      !Number.isInteger(expiry) ||
-      expiry < 1 ||
-      expiry > 168 ||
-      (kind !== 'patient' && !uuid.test(scopeId))
-    ) {
+    if (!chosen.length || (kind !== 'patient' && !uuid.test(scopeId))) {
       setError(
-        'Choose at least one right, a valid scope and an expiry from 1 to 168 hours.',
+        kind === 'patient' || chosen.length === 0
+          ? 'Choose at least one thing they can do.'
+          : `Choose which ${kind === 'category' ? 'category' : 'document'} they can see.`,
       );
       return null;
     }
@@ -288,7 +379,7 @@ function FamilyAccessContent() {
         : kind === 'category'
           ? { kind, categoryId: scopeId }
           : { kind, documentId: scopeId };
-    return { actions: chosen, scope, expiresInHours: expiry };
+    return { actions: chosen, scope, expiresInHours: lifetime };
   }
   function createLink(type: 'invite' | 'request') {
     const input = proposal();
@@ -318,6 +409,7 @@ function FamilyAccessContent() {
         value.kind !== expected ||
         !actions(value.actions) ||
         !validScope(value.scope) ||
+        !optionalName(value.scopeName) ||
         typeof value.expiresAt !== 'string' ||
         Number.isNaN(Date.parse(value.expiresAt)) ||
         (value.requesterName !== null &&
@@ -331,6 +423,7 @@ function FamilyAccessContent() {
         kind: expected,
         actions: value.actions,
         scope: value.scope,
+        scopeName: nameOf(value.scopeName),
         expiresAt: value.expiresAt,
         requesterName: value.requesterName,
         requesterPersonId: value.requesterPersonId,
@@ -339,6 +432,9 @@ function FamilyAccessContent() {
     });
   }
   const refresh = () => setRevision((n) => n + 1);
+  const linkUrl = link
+    ? `${window.location.origin}${window.location.pathname}#family-access?${link.kind}=${encodeURIComponent(link.value.token)}`
+    : '';
   return (
     <section aria-label="Family access" className="stack stack--loose">
       <div className="stack">
@@ -350,8 +446,8 @@ function FamilyAccessContent() {
         </p>
         <p className="inline-note" data-tone="info">
           <ShieldCheck size={18} aria-hidden="true" className="text-primary" />
-          Opening a link does not grant access. A patient or authorized manager
-          must explicitly approve it.
+          Opening a link does not give anyone access. The patient or someone who
+          manages their access has to approve it first.
         </p>
         {!selectedPatient && requestCode && (
           <p className="inline-note" data-tone="warning">
@@ -402,13 +498,13 @@ function FamilyAccessContent() {
                     setInviteCode('');
                     setInspection(null);
                     setStatus(
-                      'Invitation claimed. Access requires manager approval.',
+                      'Invitation accepted. You will have access once they approve it.',
                     );
                   },
                 )
               }
             >
-              Claim invitation
+              Accept invitation
             </Button>
           </div>
         </div>
@@ -461,22 +557,33 @@ function FamilyAccessContent() {
         )}
       </div>
       {inspection && (
-        <div className="inline-note inline-note--stack" data-tone="info">
+        <div
+          className="inline-note inline-note--stack"
+          data-tone="info"
+          aria-label="Link details"
+        >
           <p className="text-foreground">
-            Review {inspection.kind}:{' '}
-            {inspection.requesterName ?? 'Name unavailable'}; Person ID:{' '}
-            {inspection.requesterPersonId ?? 'unavailable'}; rights:{' '}
-            {inspection.actions.join(', ')}; scope:{' '}
-            {scopeLabel(inspection.scope)}; expires {inspection.expiresAt}.
+            <strong>{inspection.requesterName ?? 'Someone'}</strong>{' '}
+            {inspection.kind === 'request'
+              ? 'wants to:'
+              : 'is inviting you to:'}{' '}
+            {actionList(inspection.actions)}. Covers:{' '}
+            {scopeText(inspection.scope, inspection.scopeName)}. Access lasts
+            until it is removed.
           </p>
+          <p>{linkExpiry(inspection.expiresAt)}.</p>
+          <CheckIdentity personId={inspection.requesterPersonId} />
+          {inspection.kind === 'invitation' && (
+            <OwnCheckCode personId={selfId} />
+          )}
           <p>
-            Names are not verified legal identity. Confirm the person and Person
-            ID with them through another channel before approval.
+            Names are not proof of identity. Compare check codes with them in
+            person or on a call before going ahead.
           </p>
         </div>
       )}
       <fieldset disabled={busy} className="form-fieldset">
-        <legend>Proposed rights</legend>
+        <legend>What can they do?</legend>
         <div className="check-group">
           {permissionActions.map((a) => (
             <label key={a} className="check-chip">
@@ -489,13 +596,13 @@ function FamilyAccessContent() {
                   )
                 }
               />
-              {a}
+              {actionLabels[a]}
             </label>
           ))}
         </div>
         <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div className="field">
-            <label htmlFor="access-scope">Scope</label>
+            <label htmlFor="access-scope">What can they see?</label>
             <select
               id="access-scope"
               value={kind}
@@ -504,45 +611,80 @@ function FamilyAccessContent() {
                 setScopeId('');
               }}
             >
-              <option value="patient">Whole patient</option>
-              <option value="category">Category</option>
-              <option value="document">Document</option>
+              <option value="patient">Everything</option>
+              <option value="category">A category</option>
+              {canManage && patientId && (
+                <option value="document">One document</option>
+              )}
             </select>
           </div>
           {kind !== 'patient' && (
             <div className="field">
-              <label htmlFor="scope-id">
-                {kind === 'category' ? 'Category ID' : 'Document ID'}
+              <label htmlFor="scope-choice">
+                {kind === 'category' ? 'Category' : 'Document'}
               </label>
-              <input
-                id="scope-id"
+              <select
+                id="scope-choice"
                 value={scopeId}
                 onChange={(e) => setScopeId(e.target.value)}
-              />
+              >
+                <option value="">
+                  {options
+                    ? options.length
+                      ? 'Choose one'
+                      : 'Nothing to choose yet'
+                    : 'Loading…'}
+                </option>
+                {options?.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.name}
+                  </option>
+                ))}
+              </select>
+              {optionsError && (
+                <p className="muted-copy" role="alert">
+                  We couldn't load the list. Choose another option and try
+                  again.
+                </p>
+              )}
             </div>
           )}
           <div className="field">
-            <label htmlFor="expiry-hours">Expires after hours (1–168)</label>
-            <input
-              id="expiry-hours"
-              type="number"
-              min="1"
-              max="168"
-              value={hours}
-              onChange={(e) => setHours(e.target.value)}
-            />
+            <label htmlFor="link-lifetime">Link works for</label>
+            <select
+              id="link-lifetime"
+              value={lifetime}
+              onChange={(e) => setLifetime(Number(e.target.value))}
+            >
+              {linkLifetimes.map((l) => (
+                <option key={l.hours} value={l.hours}>
+                  {l.label}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
         <p className="muted-copy">
-          Rights: {chosen.length ? chosen.join(', ') : 'none selected'}. Scope:{' '}
+          {chosen.length
+            ? `They can: ${actionList(chosen)}.`
+            : 'Nothing chosen yet.'}{' '}
+          Covers:{' '}
           {kind === 'patient'
-            ? 'whole patient'
-            : `${kind} ${scopeId || '(ID required)'}`}
-          . Expires after {hours} hours.
+            ? 'Everything'
+            : chosenName
+              ? scopeText(
+                  kind === 'category'
+                    ? { kind, categoryId: scopeId }
+                    : { kind, documentId: scopeId },
+                  chosenName,
+                )
+              : `choose a ${kind}`}
+          . Access itself lasts until you remove it.
         </p>
         <div className="action-row">
           <Button
             variant={canManage && patientId ? 'outline' : 'default'}
+            disabled={kind === 'document'}
             onClick={() => createLink('request')}
           >
             Create caregiver request
@@ -553,27 +695,29 @@ function FamilyAccessContent() {
             </Button>
           )}
         </div>
+        {kind === 'document' && (
+          <p className="muted-copy">
+            Caregiver requests can cover everything or a category.
+          </p>
+        )}
       </fieldset>
       {link && (
         <div className="panel">
           <p className="muted-copy">
-            Link expires at {link.value.expiresAt}. Share it only with the
-            intended person.
+            {linkExpiry(link.value.expiresAt)}. Share it only with the person
+            it's meant for.
           </p>
+          <OwnCheckCode personId={selfId} />
           <div className="field">
-            <label htmlFor="access-link">Secure {link.kind} link</label>
+            <label htmlFor="access-link">
+              {link.kind === 'invite' ? 'Invitation link' : 'Request link'}
+            </label>
             <div className="field-row">
-              <input
-                id="access-link"
-                readOnly
-                value={`${window.location.origin}${window.location.pathname}#family-access?${link.kind}=${encodeURIComponent(link.value.token)}`}
-              />
+              <input id="access-link" readOnly value={linkUrl} />
               <Button
                 onClick={() => {
                   void navigator.clipboard
-                    .writeText(
-                      `${window.location.origin}${window.location.pathname}#family-access?${link.kind}=${encodeURIComponent(link.value.token)}`,
-                    )
+                    .writeText(linkUrl)
                     .then(() => setStatus('Link copied.'))
                     .catch(() => setError('Copy the link from the field.'));
                 }}
@@ -596,7 +740,7 @@ function FamilyAccessContent() {
       )}
       {canManage && patientId && (
         <div className="stack">
-          <h2 className="section-title">Patient access</h2>
+          <h2 className="section-title">Who can see these records</h2>
           {loading && (
             <p role="status" className="status-line">
               Loading access…
@@ -610,30 +754,35 @@ function FamilyAccessContent() {
           )}
           {list?.id === patientId && (
             <>
-              <p className="inline-note" data-tone="warning">
-                Names are not verified legal identity. Confirm the person and
-                Person ID with them through another channel before approval.
-              </p>
               <h3 className="subsection-title">Invitations</h3>
               {list.value.invitations.length ? (
                 <ul className="item-list">
                   {list.value.invitations.map((invitation) => {
-                    const personId =
-                      'recipientPersonId' in invitation &&
-                      typeof invitation.recipientPersonId === 'string' &&
-                      uuid.test(invitation.recipientPersonId)
-                        ? invitation.recipientPersonId
-                        : null;
+                    const personId = personOf(invitation.recipientPersonId);
                     return (
                       <li key={invitation.id} className="item-row">
-                        <p className="text-sm leading-[22px]">
-                          {invitation.state}:{' '}
-                          {invitation.recipientName ?? 'No recipient yet'};
-                          Person ID: {personId ?? 'unavailable'};{' '}
-                          {invitation.actions.join(', ')};{' '}
-                          {scopeLabel(invitation.scope)}; expires{' '}
-                          {invitation.expiresAt}.
-                        </p>
+                        <div className="item-row__body">
+                          <p className="item-row__title">
+                            {invitation.recipientName ?? 'Not opened yet'}
+                          </p>
+                          <p className="item-row__meta">
+                            {invitationStatus[invitation.state]} ·{' '}
+                            {actionList(invitation.actions)} ·{' '}
+                            {scopeText(
+                              invitation.scope,
+                              nameOf(invitation.scopeName),
+                            )}
+                          </p>
+                          {(invitation.state === 'pending' ||
+                            invitation.state === 'claimed') && (
+                            <p className="item-row__meta">
+                              {linkExpiry(invitation.expiresAt)}
+                            </p>
+                          )}
+                          {invitation.state === 'claimed' && (
+                            <CheckIdentity personId={personId} />
+                          )}
+                        </div>
                         <div className="item-row__actions">
                           {invitation.state === 'claimed' && (
                             <Button
@@ -664,13 +813,13 @@ function FamilyAccessContent() {
                                   `${patientPath(patientId)}/invitations/${encodeURIComponent(invitation.id)}/revoke`,
                                   {},
                                   () => {
-                                    setStatus('Invitation revoked.');
+                                    setStatus('Invitation cancelled.');
                                     refresh();
                                   },
                                 )
                               }
                             >
-                              Revoke invitation
+                              Cancel invitation
                             </Button>
                           )}
                         </div>
@@ -681,53 +830,89 @@ function FamilyAccessContent() {
               ) : (
                 <p className="empty-inline">No invitations.</p>
               )}
-              <h3 className="subsection-title">Grants</h3>
+              <h3 className="subsection-title">People with access</h3>
               {list.value.grants.length ? (
                 <ul className="item-list">
-                  {list.value.grants.map((grant) => (
-                    <li key={grant.id} className="item-row">
-                      <p className="text-sm leading-[22px]">
-                        {'recipientName' in grant &&
-                        typeof grant.recipientName === 'string'
-                          ? grant.recipientName
-                          : `Grant ${grant.id}`}
-                        ; Person ID:{' '}
-                        {'recipientPersonId' in grant &&
-                        typeof grant.recipientPersonId === 'string'
-                          ? grant.recipientPersonId
-                          : 'unavailable'}
-                        ; {grant.actions.join(', ')}; {scopeLabel(grant.scope)};{' '}
-                        {grant.expiresAt
-                          ? `expires ${grant.expiresAt}`
-                          : 'no expiry'}
-                        ; {grant.revokedAt ? 'revoked' : 'not revoked'}.
-                      </p>
-                      <div className="item-row__actions">
-                        {!grant.revokedAt && (
-                          <Button
-                            variant="outline"
-                            className="border-destructive text-destructive hover:bg-destructive/10"
-                            disabled={busy}
-                            onClick={() =>
-                              void post(
-                                `${patientPath(patientId)}/grants/${encodeURIComponent(grant.id)}/revoke`,
-                                {},
-                                () => {
-                                  setStatus('Grant revoked.');
-                                  refresh();
-                                },
-                              )
-                            }
-                          >
-                            Revoke grant
-                          </Button>
-                        )}
-                      </div>
-                    </li>
-                  ))}
+                  {list.value.grants.map((grant) => {
+                    const name =
+                      typeof grant.recipientName === 'string'
+                        ? grant.recipientName
+                        : 'Unnamed person';
+                    const ended =
+                      !!grant.expiresAt &&
+                      Date.parse(grant.expiresAt) <= Date.now();
+                    return (
+                      <li key={grant.id} className="item-row">
+                        <div className="item-row__body">
+                          <p className="item-row__title">{name}</p>
+                          <p className="item-row__meta">
+                            {actionList(grant.actions)} ·{' '}
+                            {scopeText(grant.scope, nameOf(grant.scopeName))}
+                          </p>
+                          <p className="item-row__meta">
+                            {grant.revokedAt
+                              ? 'Removed'
+                              : ended
+                                ? 'Access ended'
+                                : accessLasts(grant.expiresAt)}
+                          </p>
+                          {!grant.revokedAt && (
+                            <CheckIdentity
+                              personId={personOf(grant.recipientPersonId)}
+                            />
+                          )}
+                        </div>
+                        <div className="item-row__actions">
+                          {!grant.revokedAt &&
+                            (confirmRemove === grant.id ? (
+                              <>
+                                <p className="muted-copy w-full">
+                                  Remove access for {name}? They lose access
+                                  straight away.
+                                </p>
+                                <Button
+                                  variant="outline"
+                                  className="border-destructive text-destructive hover:bg-destructive/10"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    void post(
+                                      `${patientPath(patientId)}/grants/${encodeURIComponent(grant.id)}/revoke`,
+                                      {},
+                                      () => {
+                                        setConfirmRemove(null);
+                                        setStatus('Access removed.');
+                                        refresh();
+                                      },
+                                    )
+                                  }
+                                >
+                                  Yes, remove access
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  disabled={busy}
+                                  onClick={() => setConfirmRemove(null)}
+                                >
+                                  Keep access
+                                </Button>
+                              </>
+                            ) : (
+                              <Button
+                                variant="outline"
+                                className="border-destructive text-destructive hover:bg-destructive/10"
+                                disabled={busy}
+                                onClick={() => setConfirmRemove(grant.id)}
+                              >
+                                Remove access
+                              </Button>
+                            ))}
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               ) : (
-                <p className="empty-inline">No grants.</p>
+                <p className="empty-inline">No one else has access yet.</p>
               )}
             </>
           )}
