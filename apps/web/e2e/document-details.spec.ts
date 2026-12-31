@@ -100,6 +100,7 @@ async function setup(page: Page) {
   const statuses: number[] = [];
   const saves: Body[] = [];
   let lists = 0;
+  let suggestionReads = 0;
   await page.route('**/api/patients/*/documents/search', (route) =>
     route.fulfill({ json: { documentIds: [], truncated: false } }),
   );
@@ -120,7 +121,10 @@ async function setup(page: Page) {
   });
   await page.route(
     '**/api/patients/a/documents/*/metadata-suggestions',
-    (route) => route.fulfill({ json: snapshot }),
+    (route) => {
+      suggestionReads++;
+      return route.fulfill({ json: snapshot });
+    },
   );
   await page.route('**/api/patients/a/documents/*/details', async (route) => {
     expect(route.request().method()).toBe('PUT');
@@ -169,6 +173,7 @@ async function setup(page: Page) {
   return {
     saves,
     lists: () => lists,
+    suggestionReads: () => suggestionReads,
     next: (...codes: number[]) => statuses.push(...codes),
     bump: () => {
       rows = rows.map((row) =>
@@ -287,8 +292,8 @@ test('accept suggestions, pick an ambiguous date, then filter and search by deta
     .fill('city lab');
   await expect(page.getByText('1 document shown')).toBeVisible();
   await page.getByRole('button', { name: 'Clear filters' }).click();
-  await page.getByLabel('From', { exact: true }).fill('2026-04-01');
-  await page.getByLabel('To', { exact: true }).fill('2026-04-30');
+  await page.getByLabel('Dated from', { exact: true }).fill('2026-04-01');
+  await page.getByLabel('Dated to', { exact: true }).fill('2026-04-30');
   await expect(page.getByText('1 document shown')).toBeVisible();
   await expect(documentRow(page, reportTitle)).toBeVisible();
   await expectNoTechnicalText(page);
@@ -310,10 +315,20 @@ test('conflict reloads the latest, a failed save retries the same request, denia
     "This was updated somewhere else. We've loaded the latest.",
   );
   await expect.poll(api.lists).toBeGreaterThan(lists);
+  // The form now shows the other person's saved details, not the stale draft.
+  await expect(
+    dialog(page).getByLabel('From (clinic, lab or doctor)'),
+  ).toHaveValue('');
+  await expect(
+    dialog(page).getByRole('radio', { name: 'Other', exact: true }),
+  ).toBeChecked();
+  await dialog(page)
+    .getByLabel('From (clinic, lab or doctor)')
+    .fill('Synthetic Clinic');
   api.next(503);
   await dialog(page).getByRole('button', { name: 'Save details' }).click();
   await expect(dialog(page)).toContainText("Couldn't save. Try again.");
-  expect(api.saves[1]!.expectedRevision).toBe(7);
+  expect(api.saves[1]).toMatchObject({ expectedRevision: 7, type: 'other' });
   await dialog(page).getByRole('button', { name: 'Retry' }).click();
   await expect(dialog(page)).toHaveCount(0);
   expect(api.saves).toHaveLength(3);
@@ -329,6 +344,41 @@ test('conflict reloads the latest, a failed save retries the same request, denia
   await expect(
     page.getByText('Document access is no longer available'),
   ).toBeVisible();
+});
+
+test('a conflict on accepted suggestions refreshes them and saves as typed', async ({
+  page,
+}) => {
+  const api = await setup(page);
+  await clickDocumentAction(page, 'Edit details', reportTitle);
+  await expect(dialog(page)).toContainText('We spotted:');
+  const reads = api.suggestionReads();
+  await dialog(page).getByRole('button', { name: 'Use these' }).click();
+  await dialog(page)
+    .getByRole('group', { name: 'Which date is it?' })
+    .getByRole('button')
+    .first()
+    .click();
+  api.next(409);
+  await dialog(page).getByRole('button', { name: 'Save details' }).click();
+  await expect(dialog(page)).toContainText('This was updated somewhere else.');
+  expect(api.saves[0]!.origins.provider).toMatchObject({ from: 'suggestion' });
+  await expect.poll(api.suggestionReads).toBeGreaterThan(reads);
+  await expect(
+    dialog(page).getByLabel('From (clinic, lab or doctor)'),
+  ).toHaveValue('Synthetic City Lab');
+  await dialog(page).getByRole('button', { name: 'Save details' }).click();
+  await expect(dialog(page)).toHaveCount(0);
+  expect(api.saves).toHaveLength(2);
+  expect(api.saves[1]).toMatchObject({
+    expectedRevision: 0,
+    provider: 'Synthetic City Lab',
+    origins: {
+      type: { from: 'entered' },
+      date: { from: 'entered' },
+      provider: { from: 'entered' },
+    },
+  });
 });
 
 test('details dialog is accessible and fits narrow screens', async ({

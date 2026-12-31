@@ -183,8 +183,11 @@ export function DocumentDetailsDialog({
   restoreFocus: () => void;
 }) {
   const base = `/api/patients/${encodeURIComponent(patientId)}/documents/${encodeURIComponent(doc.id)}`;
+  const revision = doc.details?.revision ?? 0;
   const [draft, setDraft] = useState<Draft>(() => draftFrom(doc));
+  const [basis, setBasis] = useState(revision);
   const [spotted, setSpotted] = useState<Spotted | null>(null);
+  const [suggestionReads, setSuggestionReads] = useState(0);
   const [labelText, setLabelText] = useState('');
   const [state, setState] = useState<SaveState>('idle');
   const attempt = useRef<{ body: string; requestId: string } | null>(null);
@@ -198,6 +201,13 @@ export function DocumentDetailsDialog({
     labelHelp: useId(),
     status: useId(),
   };
+
+  // After a conflict, replace the draft once the newer saved details arrive.
+  if (state === 'conflict' && revision !== basis) {
+    setBasis(revision);
+    setDraft(draftFrom(doc));
+    setLabelText('');
+  }
 
   useEffect(() => {
     const abort = new AbortController();
@@ -220,7 +230,7 @@ export function DocumentDetailsDialog({
       abort.abort();
       controller.current?.abort();
     };
-  }, [base]);
+  }, [base, suggestionReads]);
 
   const edit = (field: DocumentDetailField, next: Partial<Draft>) =>
     setDraft((previous) => ({
@@ -276,7 +286,7 @@ export function DocumentDetailsDialog({
   const payload = (): Omit<SaveDocumentDetails, 'requestId'> => {
     const provider = draft.provider.trim();
     const input = {
-      expectedRevision: doc.details?.revision ?? 0,
+      expectedRevision: basis,
       type: draft.type,
       documentDate: draft.date ? { date: draft.date, role: draft.role } : null,
       provider: provider || null,
@@ -331,6 +341,15 @@ export function DocumentDetailsDialog({
       }
       if (response.status === 409) {
         attempt.current = null;
+        setDraft((previous) => {
+          const origins: Draft['origins'] = {};
+          for (const field of Object.keys(
+            previous.origins,
+          ) as DocumentDetailField[])
+            origins[field] = { from: 'entered' };
+          return { ...previous, origins };
+        });
+        setSuggestionReads((reads) => reads + 1);
         setState('conflict');
         onConflict();
         return;

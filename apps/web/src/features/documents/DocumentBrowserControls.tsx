@@ -138,10 +138,10 @@ export function DocumentBrowserControls({
           </select>
         </div>
 
-        {/* From / To — parent validates the date range */}
+        {/* Dated from / to — parent validates the date range */}
         <div className="min-w-0">
           <label htmlFor={fromId} className={labelClass}>
-            From
+            Dated from
           </label>
           <input
             id={fromId}
@@ -157,7 +157,7 @@ export function DocumentBrowserControls({
         </div>
         <div className="min-w-0">
           <label htmlFor={toId} className={labelClass}>
-            To
+            Dated to
           </label>
           <input
             id={toId}

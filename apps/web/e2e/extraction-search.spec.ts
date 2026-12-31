@@ -273,7 +273,7 @@ test('debounces query and immediately hides old IDs across query/category/date c
   await search(page).fill('needle');
   await expectSource(page);
   api.hold();
-  await page.getByLabel('From', { exact: true }).fill('2026-03-09');
+  await page.getByLabel('Dated from', { exact: true }).fill('2026-03-09');
   await expectNoSource(page);
   api.release();
   await expectNoSource(page);
@@ -298,8 +298,8 @@ test('server filters use inclusive and exclusive local midnights across DST', as
 }) => {
   const api = await setup(page);
   await page.getByLabel('Category', { exact: true }).selectOption(categoryId);
-  await page.getByLabel('From', { exact: true }).fill('2026-03-08');
-  await page.getByLabel('To', { exact: true }).fill('2026-03-08');
+  await page.getByLabel('Dated from', { exact: true }).fill('2026-03-08');
+  await page.getByLabel('Dated to', { exact: true }).fill('2026-03-08');
   await search(page).fill('needle');
   await expectSource(page);
   const dates = await page.evaluate(() => ({
@@ -319,7 +319,7 @@ test('server filters use inclusive and exclusive local midnights across DST', as
   expect(
     Date.parse(dates.uploadedBefore) - Date.parse(dates.uploadedFrom),
   ).toBe(23 * 60 * 60 * 1000);
-  await page.getByLabel('From', { exact: true }).fill('2026-03-10');
+  await page.getByLabel('Dated from', { exact: true }).fill('2026-03-10');
   await expect(page.getByRole('alert')).toContainText('start date');
   await expectNoSource(page);
   await page.waitForTimeout(350);

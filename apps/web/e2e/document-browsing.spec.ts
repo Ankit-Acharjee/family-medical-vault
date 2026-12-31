@@ -180,13 +180,13 @@ test('actual App filters only authorized local records by original filename, lit
     const d = new Date(date);
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }, records[0]!.createdAt);
-  await page.getByLabel('From', { exact: true }).fill(day);
-  await page.getByLabel('To', { exact: true }).fill(day);
+  await page.getByLabel('Dated from', { exact: true }).fill(day);
+  await page.getByLabel('Dated to', { exact: true }).fill(day);
   await expectEdit(page);
   await expect(page.getByText('Other report.pdf', { exact: true })).toHaveCount(
     0,
   );
-  await page.getByLabel('From', { exact: true }).fill('2026-04-04');
+  await page.getByLabel('Dated from', { exact: true }).fill('2026-04-04');
   await expect(page.getByRole('alert')).toContainText('start date');
   await page.getByRole('button', { name: 'Clear filters' }).click();
   await expect(page.getByText('2 documents shown')).toBeVisible();
