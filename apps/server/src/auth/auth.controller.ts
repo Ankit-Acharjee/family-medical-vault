@@ -24,6 +24,7 @@ import type {
   AuthBootstrap,
   AuthCredentials,
   AuthNotice,
+  ReauthRequest,
 } from '@fmv/contracts';
 import { AuthService } from './auth.service.js';
 import { PersonStore } from '../identity/person.store.js';
@@ -36,6 +37,7 @@ import {
   csrf,
   setCookie,
 } from './auth.http.js';
+import { ReauthFailedException } from './reauth.exception.js';
 
 class EmailDto {
   @ApiProperty({ format: 'email', maxLength: 254 })
@@ -61,6 +63,13 @@ class ResetDto {
   @ApiProperty({ writeOnly: true, minLength: 12, maxLength: 128 })
   @IsString()
   @MinLength(12)
+  @MaxLength(128)
+  password!: string;
+}
+class ReauthDto implements ReauthRequest {
+  @ApiProperty({ writeOnly: true, maxLength: 128 })
+  @IsString()
+  @MinLength(1)
   @MaxLength(128)
   password!: string;
 }
@@ -286,10 +295,22 @@ export class AuthController {
       );
       setCookie(response, this.auth.config!.secure, 'session', result.id);
       clearCookie(response, this.auth.config!.secure, 'flow');
-      response.redirect(303, result.recovery ? '/#auth-reset' : '/#overview');
-    } catch {
+      response.redirect(
+        303,
+        result.reauth
+          ? '/#reauth-done'
+          : result.recovery
+            ? '/#auth-reset'
+            : '/#overview',
+      );
+    } catch (error) {
       clearCookie(response, this.auth.config!.secure, 'flow');
-      response.redirect(303, '/#auth-error');
+      response.redirect(
+        303,
+        error instanceof ReauthFailedException
+          ? '/#reauth-error'
+          : '/#auth-error',
+      );
     }
   }
   @Post('reset')
@@ -302,6 +323,58 @@ export class AuthController {
   ) {
     try {
       await this.auth.reset(this.read(request, 'session'), body.password);
+    } finally {
+      clearCookie(response, this.auth.config!.secure, 'session');
+    }
+    return { ok: true };
+  }
+  @Post('reauthenticate')
+  @HttpCode(200)
+  @UseGuards(AuthBoundaryGuard)
+  async reauthenticate(
+    @Body() body: ReauthDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const id = await this.auth.reauthenticate(
+      this.read(request, 'session'),
+      body.password,
+    );
+    setCookie(response, this.auth.config!.secure, 'session', id);
+    return { ok: true };
+  }
+  @Post('reauthenticate/google')
+  @HttpCode(200)
+  @UseGuards(AuthBoundaryGuard)
+  async reauthenticateGoogle(
+    @Body() _body: EmptyDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.auth.beginReauth(
+      this.read(request, 'session'),
+      this.read(request, 'flow'),
+    );
+    setCookie(
+      response,
+      this.auth.config!.secure,
+      'flow',
+      result.id,
+      10 * 60_000,
+    );
+    return { url: result.url };
+  }
+  // Protective, so never gated by step-up.
+  @Post('logout-all')
+  @HttpCode(200)
+  @UseGuards(AuthBoundaryGuard)
+  async logoutAll(
+    @Body() _body: EmptyDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    try {
+      await this.auth.logoutAll(this.read(request, 'session'));
     } finally {
       clearCookie(response, this.auth.config!.secure, 'session');
     }

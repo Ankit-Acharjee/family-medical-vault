@@ -32,6 +32,12 @@ import {
   lockAccessPatient,
   transactionClock,
 } from '../access/transaction-access.store.js';
+import {
+  TokenRejection,
+  lifecycleReason,
+  recordTokenRejection,
+  rejectToken,
+} from '../common/token-rejection.js';
 
 type Tx = Prisma.TransactionClient;
 type Row = {
@@ -86,6 +92,7 @@ export class EmergencyQrService implements OnModuleDestroy {
         { maxWait: 5000, timeout: 15000 },
       );
     } catch (e) {
+      await recordTokenRejection(this.db, e);
       if (
         e instanceof BadRequestException ||
         e instanceof ConflictException ||
@@ -246,12 +253,11 @@ export class EmergencyQrService implements OnModuleDestroy {
       const [candidate] = await this.db.$queryRaw<
         { patientId: string }[]
       >`SELECT patient_id AS "patientId" FROM fmv.emergency_publications WHERE token_sha256=${hash}`;
-      if (!candidate) throw new NotFoundException();
-      p = candidate.patientId;
-    } catch (e) {
-      if (e instanceof NotFoundException) throw e;
+      p = candidate?.patientId ?? '';
+    } catch {
       throw new ServiceUnavailableException();
     }
+    if (!p) return rejectToken(this.db, 'emergency.qr', 'unknown');
     return this.tx(p, async (db) => {
       const [row] = await db.$queryRawUnsafe<Row[]>(
           `SELECT ${columns} FROM fmv.emergency_publications l WHERE l.patient_id=$1::uuid AND l.token_sha256=$2`,
@@ -259,11 +265,20 @@ export class EmergencyQrService implements OnModuleDestroy {
           hash,
         ),
         now = await transactionClock(db);
-      if (!row || row.revokedAt || row.expiresAt <= now || !row.current)
-        throw new NotFoundException();
+      if (!row) throw new TokenRejection('emergency.qr', 'unknown');
       const source = await this.source(db, p);
-      if (!source || source.revision !== row.sourceRevision)
-        throw new NotFoundException();
+      const reason =
+        lifecycleReason(row, now) ??
+        (row.current && source?.revision === row.sourceRevision
+          ? null
+          : 'superseded');
+      if (reason || !source)
+        throw new TokenRejection(
+          'emergency.qr',
+          reason ?? 'superseded',
+          row.id,
+          p,
+        );
       const values: Partial<Record<EmergencyQrField, string>> = {};
       for (const k of row.selectedFields) {
         const value = source.fields[k];

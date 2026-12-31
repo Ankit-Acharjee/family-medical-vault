@@ -23,10 +23,11 @@ export class EmergencyProfileController {
     private readonly profiles: EmergencyProfileService,
     private readonly qr: EmergencyQrService,
   ) {}
-  private principal(req: Request) {
+  private principal(req: Request, fresh = false) {
     return this.auth.principal(
       cookie(req, cookieName(this.auth.config!.secure, 'session')),
       true,
+      { fresh },
     );
   }
   @Get() async read(@Req() req: Request, @Param('patientId') p: string) {
@@ -51,7 +52,7 @@ export class EmergencyProfileController {
     @Param('patientId') p: string,
     @Body() body: unknown,
   ) {
-    return this.qr.create(await this.principal(req), p, body);
+    return this.qr.create(await this.principal(req, true), p, body);
   }
   @Get('shares') async listQr(
     @Req() req: Request,

@@ -340,3 +340,128 @@ for (const theme of ['light', 'dark'] as const) {
     });
   });
 }
+
+test('sign out everywhere asks first, signs out once and says every device is signed out', async ({
+  page,
+}) => {
+  let logoutAllCalls = 0;
+  await page.route('**/api/auth/**', async (route) => {
+    const path = new URL(route.request().url()).pathname.split('/').pop();
+    if (path === 'bootstrap')
+      return route.fulfill({ json: { enabled: true, csrf: 'fixture-csrf' } });
+    if (path === 'account')
+      return route.fulfill({ json: { email, contextId } });
+    if (path === 'person') return route.fulfill({ json: { person } });
+    if (path === 'logout-all') {
+      logoutAllCalls += 1;
+      return route.fulfill({ json: { ok: true } });
+    }
+    return route.fulfill({ status: 404, json: {} });
+  });
+  await page.route('**/api/patients**', (route) =>
+    route.fulfill({ json: { patients: [] } }),
+  );
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto('/#account');
+  await expect(
+    page.getByText('Signs you out on this phone and every other device.'),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Sign out everywhere' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Sign out of all devices?' });
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  expect(logoutAllCalls).toBe(0);
+  await page.getByRole('button', { name: 'Sign out everywhere' }).click();
+  const axe = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  expect(axe.violations).toEqual([]);
+  await dialog.getByRole('button', { name: 'Sign out everywhere' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Sign in to your account' }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("You're signed out on all your devices."),
+  ).toBeVisible();
+  expect(logoutAllCalls).toBe(1);
+});
+
+test('a stale sign-in asks "Confirm it\'s you", keeps the person signed in on a wrong password and retries once confirmed', async ({
+  page,
+}, testInfo) => {
+  let confirmed = false;
+  let deactivateCalls = 0;
+  const passwords: unknown[] = [];
+  await page.route('**/api/auth/**', async (route) => {
+    const path = new URL(route.request().url()).pathname.split('/').pop();
+    if (path === 'bootstrap')
+      return route.fulfill({ json: { enabled: true, csrf: 'c'.repeat(43) } });
+    if (path === 'account')
+      return route.fulfill({
+        json: { email, contextId, reauthMethod: 'password' },
+      });
+    if (path === 'person') return route.fulfill({ json: { person } });
+    if (path === 'reauthenticate') {
+      const { password } = route.request().postDataJSON() as {
+        password: string;
+      };
+      passwords.push(password);
+      if (password !== 'synthetic-password')
+        return route.fulfill({
+          status: 403,
+          json: { error: { code: 'REAUTH_FAILED' } },
+        });
+      confirmed = true;
+      return route.fulfill({ json: { ok: true } });
+    }
+    if (path === 'deactivate') {
+      deactivateCalls += 1;
+      return confirmed
+        ? route.fulfill({ json: { ok: true } })
+        : route.fulfill({
+            status: 403,
+            json: { error: { code: 'REAUTH_REQUIRED' } },
+          });
+    }
+    return route.fulfill({ status: 404, json: {} });
+  });
+  await page.route('**/api/patients**', (route) =>
+    route.fulfill({ json: { patients: [] } }),
+  );
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto('/#account');
+  await page.getByRole('button', { name: 'Deactivate account' }).click();
+  await page.getByRole('dialog').getByRole('checkbox').check();
+  await page.getByRole('button', { name: 'Confirm deactivation' }).click();
+  const sheet = page.getByRole('dialog', { name: "Confirm it's you" });
+  await expect(
+    sheet.getByText('For your safety, enter your password to continue.'),
+  ).toBeVisible();
+  const field = sheet.getByLabel('Password');
+  await expect(field).toHaveAttribute('autocomplete', 'current-password');
+  await field.fill('wrong-synthetic');
+  await sheet.getByRole('button', { name: 'Continue' }).click();
+  await expect(sheet.getByRole('alert')).toHaveText(
+    "That password didn't work. Try again.",
+  );
+  expect(deactivateCalls).toBe(1);
+  const axe = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  expect(axe.violations).toEqual([]);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: testInfo.outputPath('reauth-sheet-360.png'),
+    fullPage: true,
+  });
+  await field.fill('synthetic-password');
+  await sheet.getByRole('button', { name: 'Continue' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Sign in to your account' }),
+  ).toBeVisible();
+  expect(deactivateCalls).toBe(2);
+  expect(passwords).toEqual(['wrong-synthetic', 'synthetic-password']);
+});

@@ -23,15 +23,25 @@ import {
 import type { ProviderSession } from './supabase.provider.js';
 import { createHmac } from 'node:crypto';
 import { validOrder } from './lifecycle.js';
+import {
+  ReauthFailedException,
+  ReauthRequiredException,
+} from './reauth.exception.js';
+import { errorKind } from '../common/error-kind.js';
+import type { TokenReason } from '../common/token-rejection.js';
 
-type FlowKind = 'signup' | 'recover' | 'google';
+type FlowKind = 'signup' | 'recover' | 'google' | 'reauth';
 type Flow = {
   kind: FlowKind;
   verifier: string;
   state: string;
   email?: string;
   attemptOrder?: string;
+  // Reauth only: digest of the session being confirmed and its provider subject.
+  bind?: string;
+  subject?: string;
 };
+type SignInMethod = 'password' | 'google';
 type LoginSession = {
   kind: 'account' | 'recovery' | 'reactivation';
   generation: string;
@@ -41,6 +51,9 @@ type LoginSession = {
   idleUntil: number;
   // Last successful provider check (login or refresh), epoch milliseconds.
   refreshedAt?: number;
+  // Last time a credential was actually presented; refreshes never move it.
+  authenticatedAt?: number;
+  method?: SignInMethod;
 };
 type Outcome<T> = { value: T; error?: never } | { error: Error; value?: never };
 const IDLE = 30 * 60_000;
@@ -50,6 +63,14 @@ const FLOW = 30 * 60_000;
 // Local sign-out, lifecycle generation and expiry are still checked every request.
 const PROVIDER_RECHECK = 5 * 60_000;
 const ACTIVITY_WRITE = 60_000;
+// Sensitive operations need a credential presented within this window.
+export const STEP_UP = 10 * 60_000;
+const REAUTH_FAILURES = 4;
+function logKind(event: string, error: unknown) {
+  process.stderr.write(
+    `${JSON.stringify({ event, errorKind: errorKind(error) })}\n`,
+  );
+}
 
 @Injectable()
 export class AuthService implements OnModuleDestroy {
@@ -123,12 +144,13 @@ export class AuthService implements OnModuleDestroy {
     const attemptOrder = await store.order();
     const session = await provider.login(email, password);
     await this.discard(previous);
-    return this.issue(session, attemptOrder, false);
+    return this.issue(session, attemptOrder, false, 'password');
   }
   private async issue(
     provider: ProviderSession,
     attemptOrder: string,
     recovery: boolean,
+    method: SignInMethod,
   ) {
     const { config, store } = this.ready();
     if (!validOrder(attemptOrder)) throw new UnauthorizedException();
@@ -166,6 +188,8 @@ export class AuthService implements OnModuleDestroy {
               until,
               idleUntil: Math.min(until, now + IDLE),
               refreshedAt: now,
+              authenticatedAt: now,
+              method,
             },
             until,
           ),
@@ -175,7 +199,7 @@ export class AuthService implements OnModuleDestroy {
     );
   }
   async begin(
-    kind: FlowKind,
+    kind: Exclude<FlowKind, 'reauth'>,
     email = '',
     password?: string,
     previous?: string,
@@ -264,11 +288,14 @@ export class AuthService implements OnModuleDestroy {
       throw new UnauthorizedException();
     // Validate state before consuming; commit the one-time flow deletion before
     // calling the provider, so DB rollback cannot resurrect an exchanged flow.
+    let rejected: TokenReason | null = null;
     const outcome = await store.locked(
       digest(id),
       async (record, tx): Promise<Outcome<Flow>> => {
-        if (!record || record.expiresAt.getTime() <= Date.now())
+        if (!record || record.expiresAt.getTime() <= Date.now()) {
+          rejected = record ? 'expired' : 'unknown';
           return { error: new UnauthorizedException() };
+        }
         let flow: Flow;
         try {
           flow = unseal<Flow>(
@@ -278,26 +305,65 @@ export class AuthService implements OnModuleDestroy {
           );
         } catch {
           await tx.remove(record.idHash);
+          rejected = 'unknown';
           return { error: new UnauthorizedException() };
         }
         if (
-          !['signup', 'recover', 'google'].includes(flow.kind) ||
+          !['signup', 'recover', 'google', 'reauth'].includes(flow.kind) ||
           flow.state !== state
-        )
+        ) {
+          rejected = 'unknown';
           return { error: new UnauthorizedException() };
+        }
         await tx.remove(record.idHash);
         return { value: flow };
       },
     );
-    if (outcome.error) throw outcome.error;
+    if (outcome.error) {
+      if (rejected) await store.rejected(rejected);
+      throw outcome.error;
+    }
     const flow = outcome.value;
+    if (flow.kind === 'reauth') return this.finishReauth(flow, code, previous);
     const session = await provider.exchange(code, flow.verifier);
     if (flow.email && session.user.email.toLowerCase() !== flow.email)
       throw new UnauthorizedException();
     await this.discard(previous);
     const recovery = flow.kind === 'recover';
-    const next = await this.issue(session, flow.attemptOrder ?? '0', recovery);
-    return { id: next, recovery };
+    const next = await this.issue(
+      session,
+      flow.attemptOrder ?? '0',
+      recovery,
+      flow.kind === 'google' ? 'google' : 'password',
+    );
+    return { id: next, recovery, reauth: false };
+  }
+  // The current session is kept on every failure; only a matching Google
+  // confirmation for the same session and subject rotates it.
+  private async finishReauth(flow: Flow, code: string, current?: string) {
+    const { provider } = this.ready();
+    let session: ProviderSession;
+    try {
+      session = await provider.exchange(code, flow.verifier);
+    } catch {
+      throw new ReauthFailedException();
+    }
+    if (
+      !validOpaque(current) ||
+      digest(current) !== flow.bind ||
+      session.user.id !== flow.subject
+    ) {
+      await provider.logout(session.access_token).catch(() => undefined);
+      throw new ReauthFailedException();
+    }
+    try {
+      await this.session(current, 'account', async (s) => s);
+      const next = await this.elevate(current, session, 'google');
+      return { id: next, recovery: false, reauth: true };
+    } catch {
+      await provider.logout(session.access_token).catch(() => undefined);
+      throw new ReauthFailedException();
+    }
   }
   private async session<T>(
     id: string | undefined,
@@ -307,6 +373,7 @@ export class AuthService implements OnModuleDestroy {
       tx: SessionTransaction,
       hash: string,
     ) => Promise<T>,
+    fresh?: number,
   ) {
     const { config, store, provider } = this.ready();
     if (!validOpaque(id)) throw new UnauthorizedException();
@@ -352,6 +419,16 @@ export class AuthService implements OnModuleDestroy {
           return { error: new UnauthorizedException() };
         }
         const now = Date.now();
+        // Before the refresh block: its catch deletes the session on any error.
+        if (
+          fresh !== undefined &&
+          !(
+            typeof session.authenticatedAt === 'number' &&
+            session.authenticatedAt <= now &&
+            now - session.authenticatedAt < fresh
+          )
+        )
+          return { error: new ReauthRequiredException() };
         const recent =
           session.kind === 'account' &&
           typeof session.refreshedAt === 'number' &&
@@ -408,6 +485,7 @@ export class AuthService implements OnModuleDestroy {
         // Non-authorizing UI identity; changes on login/session replacement and
         // cannot reveal a provider subject, session cookie or reusable token.
         contextId: this.contextId(binding, session.provider.user.id),
+        reauthMethod: session.method ?? 'password',
         ...(session.kind === 'reactivation'
           ? { status: 'deactivated' as const }
           : {}),
@@ -415,25 +493,35 @@ export class AuthService implements OnModuleDestroy {
     );
   }
   // Internal account linkage uses the provider's stable subject, never email.
-  principal(id: string | undefined, activity = false) {
-    return this.session(id, 'account', async (session, tx) => {
-      if (activity) {
-        // Extend inactivity at most once a minute: idle expiry may fire up to
-        // 60 s early, but most requests skip a session write.
-        const idleUntil = Math.min(session.until, Date.now() + IDLE);
-        if (idleUntil - session.idleUntil >= ACTIVITY_WRITE) {
-          session.idleUntil = idleUntil;
-          await tx.put(this.record(id!, session, session.until));
+  // Sensitive operations pass fresh: true and need a recent credential.
+  principal(
+    id: string | undefined,
+    activity = false,
+    options: { fresh?: boolean } = {},
+  ) {
+    return this.session(
+      id,
+      'account',
+      async (session, tx) => {
+        if (activity) {
+          // Extend inactivity at most once a minute: idle expiry may fire up to
+          // 60 s early, but most requests skip a session write.
+          const idleUntil = Math.min(session.until, Date.now() + IDLE);
+          if (idleUntil - session.idleUntil >= ACTIVITY_WRITE) {
+            session.idleUntil = idleUntil;
+            await tx.put(this.record(id!, session, session.until));
+          }
         }
-      }
-      return {
-        issuer: this.config!.providerUrl,
-        subject: session.provider.user.id,
-        ...(session.generation === '0'
-          ? {}
-          : { authGeneration: session.generation }),
-      };
-    });
+        return {
+          issuer: this.config!.providerUrl,
+          subject: session.provider.user.id,
+          ...(session.generation === '0'
+            ? {}
+            : { authGeneration: session.generation }),
+        };
+      },
+      options.fresh ? STEP_UP : undefined,
+    );
   }
   recovery(id: string | undefined) {
     return this.session(id, 'recovery', async () => true);
@@ -443,6 +531,7 @@ export class AuthService implements OnModuleDestroy {
       id,
       'account',
       async (session) => session,
+      STEP_UP,
     );
     const { config, store } = this.ready();
     await store.identity(
@@ -558,6 +647,146 @@ export class AuthService implements OnModuleDestroy {
       await provider.logout(session.provider.access_token, true);
     } catch (error) {
       if (!(error instanceof UnauthorizedException)) throw error;
+    }
+  }
+  // Rotates the session id on privilege elevation (no fixation) and records
+  // the fresh credential use; expiry and lifecycle binding are unchanged.
+  private async elevate(
+    id: string,
+    next: ProviderSession,
+    method: SignInMethod,
+  ) {
+    const { config, store, provider } = this.ready();
+    const result = await store.identity(
+      config.providerUrl,
+      next.user.id,
+      async (state, tx) => {
+        const row = await tx.read(digest(id));
+        let current: LoginSession | null;
+        try {
+          current = row
+            ? unseal<LoginSession>(
+                row.payload,
+                config.encryptionKey,
+                row.idHash,
+              )
+            : null;
+        } catch {
+          current = null;
+        }
+        const now = Date.now();
+        if (
+          !row ||
+          !current ||
+          row.expiresAt.getTime() <= now ||
+          current.kind !== 'account' ||
+          row.issuer !== config.providerUrl ||
+          row.userId !== next.user.id ||
+          current.provider.user.id !== next.user.id ||
+          current.generation !== state.generation ||
+          row.generation !== state.generation ||
+          current.until <= now ||
+          current.idleUntil <= now ||
+          state.deactivatedAt
+        )
+          throw new UnauthorizedException();
+        await tx.remove(row.idHash);
+        const nextId = opaque();
+        await tx.put(
+          this.record(
+            nextId,
+            {
+              ...current,
+              provider: next,
+              refreshedAt: now,
+              authenticatedAt: now,
+              method,
+            },
+            current.until,
+          ),
+        );
+        return { id: nextId, previous: current.provider.access_token };
+      },
+    );
+    await provider.logout(result.previous).catch(() => undefined);
+    return result.id;
+  }
+  async reauthenticate(id: string | undefined, password: string) {
+    const { config, provider } = this.ready();
+    const verified = await this.session(id, 'account', async (s) => s);
+    let next: ProviderSession | null = null;
+    try {
+      next = await provider.login(verified.provider.user.email, password);
+    } catch (error) {
+      // A 429 or outage is not a wrong password: keep the session, count nothing.
+      if (!(error instanceof UnauthorizedException))
+        throw error instanceof ServiceUnavailableException
+          ? error
+          : new ServiceUnavailableException();
+    }
+    if (!next || next.user.id !== verified.provider.user.id) {
+      if (next) await provider.logout(next.access_token).catch(() => undefined);
+      const allowed = await this.limit(
+        'reauth',
+        digest(`${config.providerUrl}\0${verified.provider.user.id}`),
+        REAUTH_FAILURES,
+      );
+      if (!allowed) {
+        await this.logout(id).catch(() => undefined);
+        throw new UnauthorizedException();
+      }
+      throw new ReauthFailedException();
+    }
+    try {
+      return await this.elevate(id!, next, 'password');
+    } catch (error) {
+      await provider.logout(next.access_token).catch(() => undefined);
+      throw error instanceof UnauthorizedException
+        ? error
+        : new ServiceUnavailableException();
+    }
+  }
+  async beginReauth(id: string | undefined, previous?: string) {
+    const { config, store, provider } = this.ready();
+    const verified = await this.session(id, 'account', async (s) => s);
+    await this.discard(previous);
+    const flowId = opaque();
+    const flow: Flow = {
+      kind: 'reauth',
+      verifier: opaque(),
+      state: opaque(),
+      bind: digest(id!),
+      subject: verified.provider.user.id,
+    };
+    await store.insert(this.record(flowId, flow, Date.now() + STEP_UP));
+    const redirect = `${config.origin}/api/auth/callback?state=${flow.state}`;
+    return {
+      id: flowId,
+      url: provider.google(redirect, challenge(flow.verifier), true),
+    };
+  }
+  // Ends every app session for this person. The local generation bump commits
+  // before any provider call, so a provider failure cannot leave one usable.
+  async logoutAll(id: string | undefined) {
+    const { config, provider, store } = this.ready();
+    await this.session(id, 'account', async (s) => s);
+    const consumed = await store.takeUser(digest(id!));
+    if (!consumed) throw new UnauthorizedException();
+    let session: LoginSession;
+    try {
+      session = unseal<LoginSession>(
+        consumed.payload,
+        config.encryptionKey,
+        consumed.idHash,
+      );
+    } catch {
+      return;
+    }
+    try {
+      await provider.logout(session.provider.access_token, true);
+    } catch (error) {
+      if (!(error instanceof UnauthorizedException))
+        logKind('auth_global_logout_failed', error);
     }
   }
   async logout(id: string | undefined) {

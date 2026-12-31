@@ -6,6 +6,11 @@ import {
 import type { Prisma } from '../generated/prisma/client.js';
 import { lockLifecycle, readLifecycle } from './lifecycle.js';
 import type { LifecycleState, LifecycleTransition } from './lifecycle.js';
+import {
+  TokenRejection,
+  recordTokenRejection,
+} from '../common/token-rejection.js';
+import type { TokenReason } from '../common/token-rejection.js';
 
 export type StoredSession = {
   idHash: string;
@@ -43,6 +48,10 @@ export abstract class AuthStore {
   // These return only after consumption has committed, before provider effects.
   abstract take(idHash: string): Promise<StoredSession | null>;
   abstract takeUser(idHash: string): Promise<StoredSession | null>;
+  // Best-effort audit of a rejected sign-in link; never changes the outcome.
+  async rejected(reason: TokenReason): Promise<void> {
+    void reason;
+  }
 }
 
 export class PrismaAuthStore extends AuthStore {
@@ -176,6 +185,12 @@ export class PrismaAuthStore extends AuthStore {
       await tx.transition('sessions.revoked');
       return row;
     });
+  }
+  override async rejected(reason: TokenReason) {
+    await recordTokenRejection(
+      this.db,
+      new TokenRejection('auth.link', reason),
+    );
   }
   async limit(id: string, until: Date, maximum: number) {
     const rows = await this.db.$queryRaw<

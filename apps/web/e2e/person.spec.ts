@@ -78,7 +78,9 @@ test('creates a personal profile with the keyboard and shows its stable ID', asy
   await expect(
     page.getByRole('heading', { name: 'Your account' }),
   ).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Sign out', exact: true }),
+  ).toBeVisible();
 });
 
 test('creation failure can be retried without leaving the form', async ({
@@ -217,7 +219,7 @@ test('a delayed creation response from a signed-out account cannot replace the n
   await page.getByRole('button', { name: 'Create my profile' }).click();
   await createStarted;
 
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: 'Sign in to your account' }),
   ).toBeVisible();

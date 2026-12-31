@@ -19,10 +19,11 @@ export class TemporaryLinksController {
     private readonly auth: AuthService,
     private readonly links: TemporaryLinksService,
   ) {}
-  private principal(req: Request) {
+  private principal(req: Request, fresh = false) {
     return this.auth.principal(
       cookie(req, cookieName(this.auth.config!.secure, 'session')),
       true,
+      { fresh },
     );
   }
   @Post('prepare') @HttpCode(200) async prepare(
@@ -37,7 +38,7 @@ export class TemporaryLinksController {
     @Param('patientId') p: string,
     @Body() body: unknown,
   ) {
-    return this.links.create(await this.principal(req), p, body);
+    return this.links.create(await this.principal(req, true), p, body);
   }
   @Get() async list(@Req() req: Request, @Param('patientId') p: string) {
     return this.links.list(await this.principal(req), p);

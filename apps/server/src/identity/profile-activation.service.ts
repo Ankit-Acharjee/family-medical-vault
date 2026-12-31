@@ -25,6 +25,11 @@ import {
   lockAccessPatient,
 } from '../access/transaction-access.store.js';
 import type { Principal } from './person.store.js';
+import {
+  TokenRejection,
+  lifecycleReason,
+  recordTokenRejection,
+} from '../common/token-rejection.js';
 type Tx = Prisma.TransactionClient;
 type Row = {
   id: string;
@@ -72,6 +77,7 @@ export class ProfileActivationService implements OnModuleDestroy {
         { maxWait: 5000, timeout: 15000 },
       );
     } catch (e) {
+      await recordTokenRejection(this.db, e);
       if (
         e instanceof BadRequestException ||
         e instanceof ConflictException ||
@@ -179,7 +185,7 @@ export class ProfileActivationService implements OnModuleDestroy {
           hash,
         )
       )[0];
-      if (!found) throw new NotFoundException();
+      if (!found) throw new TokenRejection('profile.activation', 'unknown');
       await lockAccessPatient(db, found.patientId);
       const row = (
         await db.$queryRawUnsafe<Row[]>(
@@ -192,16 +198,25 @@ export class ProfileActivationService implements OnModuleDestroy {
           { id: string }[]
         >`SELECT id FROM fmv.app_accounts WHERE issuer=${principal.issuer} AND subject=${principal.subject}`
       )[0];
-      if (
-        !['pending', 'claimed'].includes(row.state) ||
-        row.expiresAt <= (await transactionClock(db)) ||
-        (
+      const reason =
+        lifecycleReason(row, await transactionClock(db), [
+          'pending',
+          'claimed',
+        ]) ??
+        ((
           await db.$queryRaw<
             { allowed: boolean }[]
           >`SELECT fmv.activation_creator_current(${row.patientId}::uuid,${row.issuerId}::uuid) allowed`
         )[0]?.allowed !== true
-      )
-        throw new NotFoundException();
+          ? 'not_permitted'
+          : null);
+      if (reason)
+        throw new TokenRejection(
+          'profile.activation',
+          reason,
+          row.id,
+          row.patientId,
+        );
       if (
         actor &&
         (
@@ -212,7 +227,12 @@ export class ProfileActivationService implements OnModuleDestroy {
       )
         throw new ConflictException();
       if (row.state === 'claimed' && row.claimantId !== actor?.id)
-        throw new NotFoundException();
+        throw new TokenRejection(
+          'profile.activation',
+          'consumed',
+          row.id,
+          row.patientId,
+        );
       const patient = (
         await db.$queryRaw<
           { name: string }[]
@@ -240,7 +260,7 @@ export class ProfileActivationService implements OnModuleDestroy {
             actor,
           )
         )[0];
-      if (!found) throw new NotFoundException();
+      if (!found) throw new TokenRejection('profile.activation', 'unknown');
       await lockAccessPatient(db, found.patientId);
       const row = (
         await db.$queryRawUnsafe<Row[]>(
@@ -290,7 +310,7 @@ export class ProfileActivationService implements OnModuleDestroy {
           hash,
         )
       )[0];
-      if (!found) throw new NotFoundException();
+      if (!found) throw new TokenRejection('profile.activation', 'unknown');
       await assertActivePrincipal(db, principal);
       await db.$executeRaw`INSERT INTO fmv.app_accounts(id,issuer,subject) VALUES(${randomUUID()}::uuid,${principal.issuer},${principal.subject}) ON CONFLICT(issuer,subject) DO NOTHING`;
       const actor = await transactionActor(db, principal);
@@ -302,16 +322,25 @@ export class ProfileActivationService implements OnModuleDestroy {
           found.id,
         )
       )[0]!;
-      if (
-        !['pending', 'claimed'].includes(row.state) ||
-        row.expiresAt <= (await transactionClock(db)) ||
-        (
+      const reason =
+        lifecycleReason(row, await transactionClock(db), [
+          'pending',
+          'claimed',
+        ]) ??
+        ((
           await db.$queryRaw<
             { allowed: boolean }[]
           >`SELECT fmv.activation_creator_current(${row.patientId}::uuid,${row.issuerId}::uuid) allowed`
         )[0]?.allowed !== true
-      )
-        throw new NotFoundException();
+          ? 'not_permitted'
+          : null);
+      if (reason)
+        throw new TokenRejection(
+          'profile.activation',
+          reason,
+          row.id,
+          row.patientId,
+        );
       if (
         (
           await db.$queryRaw<
@@ -321,7 +350,12 @@ export class ProfileActivationService implements OnModuleDestroy {
       )
         throw new ConflictException();
       if (row.state === 'claimed' && row.claimantId !== actor)
-        throw new NotFoundException();
+        throw new TokenRejection(
+          'profile.activation',
+          'consumed',
+          row.id,
+          row.patientId,
+        );
       const ref = row.claimantRef ?? randomUUID();
       if (row.state === 'pending')
         await db.$executeRaw`UPDATE fmv.profile_activations SET state='claimed',claimant_account_id=${actor}::uuid,claimant_ref=${ref}::uuid,transition_account_id=${actor}::uuid WHERE id=${row.id}::uuid`;

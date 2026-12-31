@@ -30,6 +30,12 @@ import {
 } from '../access/transaction-access.store.js';
 import type { Principal } from '../identity/person.store.js';
 import { readOriginalSelection } from '../documents/original-export.service.js';
+import {
+  TokenRejection,
+  lifecycleReason,
+  recordTokenRejection,
+  rejectToken,
+} from '../common/token-rejection.js';
 type Tx = Prisma.TransactionClient;
 type Link = {
   id: string;
@@ -92,6 +98,7 @@ export class TemporaryLinksService implements OnModuleDestroy {
         { maxWait: 5000, timeout: 15000 },
       );
     } catch (error) {
+      await recordTokenRejection(this.db, error);
       if (
         error instanceof BadRequestException ||
         error instanceof ConflictException ||
@@ -256,13 +263,15 @@ export class TemporaryLinksService implements OnModuleDestroy {
   }
   private async capability(db: Tx, p: string, id: string) {
     const initial = await this.row(db, p, id);
-    if (!initial) throw new NotFoundException();
+    if (!initial) throw new TokenRejection('temporary.link', 'unknown');
     const ids = initial.sources.map((s) => s.id);
     await db.$queryRaw`SELECT id FROM fmv.documents WHERE patient_id=${p}::uuid AND id=ANY(${ids}::uuid[]) ORDER BY id FOR NO KEY UPDATE`;
     const row = await this.row(db, p, id),
       now = await transactionClock(db);
-    if (!row || row.revokedAt || row.expiresAt <= now || !row.current)
-      throw new NotFoundException();
+    if (!row) throw new TokenRejection('temporary.link', 'unknown');
+    const reason =
+      lifecycleReason(row, now) ?? (row.current ? null : 'superseded');
+    if (reason) throw new TokenRejection('temporary.link', reason, id, p);
     return row;
   }
   async readOriginal(token: unknown, documentId: string, signal: AbortSignal) {
@@ -278,7 +287,7 @@ export class TemporaryLinksService implements OnModuleDestroy {
           hash,
         )
       )[0];
-      if (!found) throw new NotFoundException();
+      if (!found) return rejectToken(this.db, 'temporary.link', 'unknown');
       const source = await this.transaction(found.patientId, async (db) => {
         const row = await this.capability(db, found.patientId, found.id),
           source = row.sources.find((s) => s.id === documentId.toLowerCase());
@@ -327,7 +336,7 @@ export class TemporaryLinksService implements OnModuleDestroy {
     } catch {
       throw new ServiceUnavailableException();
     }
-    if (!found) throw new NotFoundException();
+    if (!found) return rejectToken(this.db, 'temporary.link', 'unknown');
     return this.transaction(found.patientId, async (db) => {
       const row = await this.capability(db, found!.patientId, found!.id);
       await db.$executeRaw`INSERT INTO fmv.temporary_link_access_events(id,link_id,kind) VALUES(${randomUUID()}::uuid,${row.id}::uuid,'link.opened')`;

@@ -32,6 +32,10 @@
 
 **Acceptance check:** Signing out and forced session revocation prevent continued authenticated requests.
 
+### Sign out everywhere — 31 December 2026
+
+A signed-in user can sign out of every device at once. All of that identity's app sessions are invalidated and the provider is asked to sign out globally; requests already admitted may finish, every later request with an old cookie is rejected. Sensitive actions (export all originals, emergency QR publish, account deactivation, granting or approving access) need a credential presented within the last 10 minutes; Google users confirm with Google. Revoking access is never gated. MFA and households remain out of scope.
+
 ## AUTH-07 — Account/profile lifecycle
 **Requirement:** Keep login deactivation separate from Person/profile deletion and reconcile individually registered and managed profiles securely.
 

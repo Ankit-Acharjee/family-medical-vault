@@ -19,10 +19,11 @@ export class OriginalExportController {
     private readonly auth: AuthService,
     private readonly originals: OriginalExportService,
   ) {}
-  private principal(req: Request) {
+  private principal(req: Request, fresh = false) {
     return this.auth.principal(
       cookie(req, cookieName(this.auth.config!.secure, 'session')),
       true,
+      { fresh },
     );
   }
   @Post('prepare') @HttpCode(200) async prepare(
@@ -38,7 +39,7 @@ export class OriginalExportController {
     @Param('patientId') p: string,
     @Body() body: unknown,
   ) {
-    const principal = await this.principal(req),
+    const principal = await this.principal(req, true),
       abort = new AbortController(),
       cancel = () => abort.abort(),
       closed = () => {

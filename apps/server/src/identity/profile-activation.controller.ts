@@ -34,10 +34,11 @@ export class ProfileActivationController {
     private readonly auth: AuthService,
     private readonly service: ProfileActivationService,
   ) {}
-  private principal(req: Request) {
+  private principal(req: Request, fresh = false) {
     return this.auth.principal(
       cookie(req, cookieName(this.auth.config!.secure, 'session')),
       true,
+      { fresh },
     );
   }
   @Get() async list(@Req() req: Request, @Param('patientId') p: string) {
@@ -48,7 +49,7 @@ export class ProfileActivationController {
     @Param('patientId') p: string,
     @Body() body: unknown,
   ) {
-    return this.service.issue(await this.principal(req), p, body);
+    return this.service.issue(await this.principal(req, true), p, body);
   }
   @Post(':id/revoke') @HttpCode(200) async revoke(
     @Req() req: Request,
@@ -63,7 +64,7 @@ export class ProfileActivationController {
     @Param('id') id: string,
     @Body() body: unknown,
   ) {
-    return this.service.approve(await this.principal(req), p, id, body);
+    return this.service.approve(await this.principal(req, true), p, id, body);
   }
 }
 // Verified sign-in is mandatory, but owning a personal Person is deliberately not.

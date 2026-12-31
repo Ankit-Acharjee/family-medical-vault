@@ -10,6 +10,76 @@ import {
   DialogTrigger,
 } from '../../components/ui/dialog';
 
+export function SignOutEverywhereControls({
+  busy,
+  onConfirm,
+}: {
+  busy: boolean;
+  onConfirm: () => Promise<void>;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section
+      aria-labelledby="sign-out-everywhere-heading"
+      className="mt-8 w-full border-t border-border pt-6"
+    >
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <h2
+            id="sign-out-everywhere-heading"
+            className="text-base font-semibold"
+          >
+            Sign out everywhere
+          </h2>
+          <p className="mt-1 text-sm leading-6 text-muted-foreground">
+            Signs you out on this phone and every other device.
+          </p>
+        </div>
+        <Dialog
+          open={open}
+          onOpenChange={(next) => {
+            if (!busy) setOpen(next);
+          }}
+        >
+          <DialogTrigger asChild>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              className="w-full shrink-0 sm:w-auto"
+            >
+              Sign out everywhere
+            </Button>
+          </DialogTrigger>
+          <DialogContent closeDisabled={busy}>
+            <DialogHeader>
+              <DialogTitle>Sign out of all devices?</DialogTitle>
+              <DialogDescription>
+                You'll need to sign in again on every phone, tablet and computer
+                you use.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+              <DialogClose asChild>
+                <Button type="button" variant="outline" disabled={busy}>
+                  Cancel
+                </Button>
+              </DialogClose>
+              <Button
+                type="button"
+                disabled={busy}
+                onClick={() => void onConfirm()}
+              >
+                {busy ? 'Signing out…' : 'Sign out everywhere'}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      </div>
+    </section>
+  );
+}
+
 interface AccountLifecycleControlsProps {
   busy: boolean;
   error?: string;

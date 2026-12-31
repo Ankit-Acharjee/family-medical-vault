@@ -29,6 +29,11 @@ import {
   transactionClock as clock,
   lockAccessPatient,
 } from './transaction-access.store.js';
+import {
+  TokenRejection,
+  lifecycleReason,
+  recordTokenRejection,
+} from '../common/token-rejection.js';
 
 type Tx = Prisma.TransactionClient;
 type Row = {
@@ -67,6 +72,7 @@ export class CaregiverService implements OnModuleDestroy {
         timeout: 15000,
       });
     } catch (e) {
+      await recordTokenRejection(this.db, e);
       if (e instanceof NotFoundException || e instanceof ProposalError) throw e;
       throw new ServiceUnavailableException();
     }
@@ -174,14 +180,18 @@ export class CaregiverService implements OnModuleDestroy {
         `SELECT ${columns} FROM fmv.access_invitations WHERE token_hash=$1 FOR UPDATE`,
         hash,
       );
-      if (
-        !r ||
-        r.kind !== 'invitation' ||
-        r.state !== 'pending' ||
-        r.expiresAt <= (await clock(db)) ||
-        r.issuerAccountId === accountId
-      )
-        throw new NotFoundException();
+      if (!r) throw new TokenRejection('caregiver.invitation', 'unknown');
+      const reason =
+        r.kind !== 'invitation' || r.issuerAccountId === accountId
+          ? 'not_permitted'
+          : lifecycleReason(r, await clock(db), ['pending']);
+      if (reason)
+        throw new TokenRejection(
+          'caregiver.invitation',
+          reason,
+          r.id,
+          r.patientId,
+        );
       await db.$executeRaw`UPDATE fmv.access_invitations SET recipient_account_id=${accountId}::uuid,state='claimed' WHERE id=${r.id}::uuid`;
       await event(db, r.patientId!, accountId, 'invitation.claimed');
       return { id: r.id, state: 'claimed' as const };
@@ -202,8 +212,15 @@ export class CaregiverService implements OnModuleDestroy {
         `SELECT ${columns},(SELECT name FROM fmv.document_categories WHERE id=i.category_id) AS "scopeName",(SELECT display_name FROM fmv.persons WHERE owner_account_id=i.issuer_account_id) AS "requesterName",(SELECT id FROM fmv.persons WHERE owner_account_id=i.issuer_account_id) AS "requesterPersonId" FROM fmv.access_invitations i WHERE token_hash=$1`,
         hash,
       );
-      if (!r || r.state !== 'pending' || r.expiresAt <= (await clock(db)))
-        throw new NotFoundException();
+      if (!r) throw new TokenRejection('caregiver.invitation', 'unknown');
+      const reason = lifecycleReason(r, await clock(db), ['pending']);
+      if (reason)
+        throw new TokenRejection(
+          'caregiver.invitation',
+          reason,
+          r.id,
+          r.patientId,
+        );
       return {
         kind: r.kind,
         actions: r.actions,

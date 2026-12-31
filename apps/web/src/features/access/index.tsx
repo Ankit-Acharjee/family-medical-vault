@@ -1,4 +1,5 @@
 import { AccessActivityEntry } from '../activity/AccessActivityEntry';
+import { ReauthCancelledError, reauthFetch } from '../../lib/reauth';
 import { ActivationIssuerEntry } from '../activation/ActivationIssuerEntry';
 import { EmergencyProfileEntry } from '../emergency/EmergencyProfileEntry';
 import { useEffect, useRef, useState } from 'react';
@@ -51,7 +52,7 @@ class RequestError extends Error {
   }
 }
 async function call(path: string, init: RequestInit = {}) {
-  const result = await fetch(path, {
+  const result = await reauthFetch(path, {
     credentials: 'same-origin',
     cache: 'no-store',
     ...init,
@@ -60,6 +61,7 @@ async function call(path: string, init: RequestInit = {}) {
   return result;
 }
 function errorText(e: unknown) {
+  if (e instanceof ReauthCancelledError) return 'Nothing was changed.';
   return e instanceof RequestError && [401, 403, 404].includes(e.status)
     ? 'This action is unavailable for your current access.'
     : 'The request could not be completed. Please try again.';

@@ -1,5 +1,6 @@
 import { manualJson, ManualApiError } from '../manual-readings/api';
 import { readClinicalJson } from '../documents/useClinicalReview';
+import { reauthFetch } from '../../lib/reauth';
 export async function sharingRequest(
   path: string,
   body: unknown,
@@ -16,7 +17,7 @@ export async function sharingRequest(
     !/^[A-Za-z0-9_-]{43}$/.test(boot.csrf)
   )
     throw Error('Unavailable');
-  const response = await fetch(path, {
+  const response = await reauthFetch(path, {
     method: 'POST',
     credentials: 'same-origin',
     cache: 'no-store',

@@ -2,6 +2,7 @@ import { maximumOriginalExportArchiveBytes } from '@fmv/contracts';
 import { manualJson, ManualApiError } from '../manual-readings/api';
 import { readClinicalJson } from './useClinicalReview';
 import { readPrivateArchive } from '../../lib/private-archive';
+import { reauthFetch } from '../../lib/reauth';
 export async function originalExportRequest(
   patientId: string,
   body: unknown,
@@ -19,7 +20,7 @@ export async function originalExportRequest(
     !/^[A-Za-z0-9_-]{43}$/.test(boot.csrf)
   )
     throw Error();
-  const response = await fetch(
+  const response = await reauthFetch(
     `/api/patients/${encodeURIComponent(patientId)}/exports/originals${prepare ? '/prepare' : ''}`,
     {
       method: 'POST',

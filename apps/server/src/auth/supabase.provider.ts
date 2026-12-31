@@ -26,7 +26,11 @@ export abstract class AuthProvider {
   ): Promise<void>;
   abstract logout(access: string, global?: boolean): Promise<void>;
   abstract password(access: string, password: string): Promise<void>;
-  abstract google(redirect: string, challenge: string): string;
+  abstract google(
+    redirect: string,
+    challenge: string,
+    confirm?: boolean,
+  ): string;
 }
 
 // Stateless REST adapter to official GoTrue endpoints. No persisted SDK session,
@@ -140,13 +144,15 @@ export class SupabaseProvider extends AuthProvider {
   async password(access: string, password: string) {
     await this.call('/user', { password }, access, 'PUT');
   }
-  google(redirect: string, codeChallenge: string) {
+  google(redirect: string, codeChallenge: string, confirm = false) {
     const url = new URL(`${this.config.providerUrl}/auth/v1/authorize`);
     url.search = new URLSearchParams({
       provider: 'google',
       redirect_to: redirect,
       code_challenge: codeChallenge,
       code_challenge_method: 's256',
+      // Forwarded to Google so a step-up confirmation is an explicit choice.
+      ...(confirm ? { prompt: 'consent select_account' } : {}),
     }).toString();
     return url.href;
   }

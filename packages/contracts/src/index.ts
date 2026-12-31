@@ -4,7 +4,11 @@ export type AuthAccount = {
   email: string;
   contextId: string;
   status?: 'deactivated';
+  // How this person confirms it's them before a sensitive action.
+  reauthMethod?: 'password' | 'google';
 };
+export type ReauthRequest = { password: string };
+export type ReauthErrorCode = 'REAUTH_REQUIRED' | 'REAUTH_FAILED';
 export type AuthNotice = { message: string };
 export type AuthCredentials = { email: string; password: string };
 export type OwnPerson = { id: string; displayName: string };

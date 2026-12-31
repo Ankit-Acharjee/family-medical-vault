@@ -159,7 +159,7 @@ test('anonymous login, account view and logout use same-origin mocked requests',
   await expect(
     page.getByRole('heading', { name: 'Your account' }),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: 'Sign in to your account' }),
   ).toBeVisible();

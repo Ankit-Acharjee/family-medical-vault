@@ -16,11 +16,13 @@ import { PersonPanel } from './PersonPanel';
 import {
   AccountLifecycleControls,
   ReactivationPanel,
+  SignOutEverywhereControls,
 } from './AccountLifecyclePanel';
 import type { OwnPersonResult } from '@fmv/contracts';
 import './account.css';
 import { PatientProvider } from '../patients';
 import { clearIncomingLink, getIncomingLink } from '../access/incoming-link';
+import { ReauthHost, reauthFetch } from '../../lib/reauth';
 
 class AuthRequestError extends Error {
   constructor(readonly status: number) {
@@ -32,7 +34,8 @@ async function request<T>(
   csrf?: string | null,
   body?: unknown,
 ): Promise<T> {
-  const response = await fetch(`/api/auth/${path}`, {
+  // Only deactivation can ask for a fresh sign-in; other calls pass through.
+  const response = await reauthFetch(`/api/auth/${path}`, {
     method: body === undefined ? 'GET' : 'POST',
     credentials: 'same-origin',
     cache: 'no-store',
@@ -65,6 +68,10 @@ async function loadAccount(): Promise<AuthAccount> {
   return {
     email: value.email,
     contextId: value.contextId,
+    reauthMethod:
+      'reauthMethod' in value && value.reauthMethod === 'google'
+        ? 'google'
+        : 'password',
     ...('status' in value && value.status === 'deactivated'
       ? { status: 'deactivated' as const }
       : {}),
@@ -397,6 +404,10 @@ export function AuthRoot({ children }: { children: ReactNode }) {
     return (
       <PatientProvider key={account.contextId} sessionKey={account.contextId}>
         {children}
+        <ReauthHost
+          key={`reauth-${account.contextId}`}
+          method={account.reauthMethod ?? 'password'}
+        />
       </PatientProvider>
     );
   return (
@@ -502,6 +513,26 @@ export function AuthRoot({ children }: { children: ReactNode }) {
               {busy ? 'Signing out…' : 'Sign out'}
             </Button>
           </div>
+          <SignOutEverywhereControls
+            busy={busy}
+            onConfirm={() =>
+              action(async () => {
+                let done = false;
+                try {
+                  await request('logout-all', bootstrap?.csrf, {});
+                  done = true;
+                } finally {
+                  clearIncomingLink();
+                  setAccount(null);
+                  window.location.hash = 'auth-login';
+                  if (done)
+                    setLifecycleNotice(
+                      "You're signed out on all your devices.",
+                    );
+                }
+              })
+            }
+          />
           <AccountLifecycleControls
             key={account.contextId}
             busy={busy}
@@ -514,6 +545,10 @@ export function AuthRoot({ children }: { children: ReactNode }) {
                 return false;
               }
             }}
+          />
+          <ReauthHost
+            key={`reauth-${account.contextId}`}
+            method={account.reauthMethod ?? 'password'}
           />
         </section>
       ) : (

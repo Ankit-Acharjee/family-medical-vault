@@ -42,10 +42,11 @@ export class CaregiverController {
     private readonly auth: AuthService,
     private readonly access: CaregiverService,
   ) {}
-  private principal(req: Request) {
+  private principal(req: Request, fresh = false) {
     return this.auth.principal(
       cookie(req, cookieName(this.auth.config!.secure, 'session')),
       true,
+      { fresh },
     );
   }
   private async operation<T>(work: () => Promise<T>) {
@@ -71,7 +72,7 @@ export class CaregiverController {
     @Param('patientId') p: string,
     @Body() body: unknown,
   ) {
-    const a = await this.principal(req);
+    const a = await this.principal(req, true);
     return this.operation(() => this.access.create(a, p, body));
   }
   @Post('access/requests') async request(
@@ -100,14 +101,19 @@ export class CaregiverController {
     @Body() body: unknown,
   ) {
     empty(body);
-    return this.access.approve(await this.principal(req), p, id);
+    return this.access.approve(await this.principal(req, true), p, id);
   }
   @Post('patients/:patientId/access/requests/approve') async approveRequest(
     @Req() req: Request,
     @Param('patientId') p: string,
     @Body() body: unknown,
   ) {
-    return this.access.approve(await this.principal(req), p, token(body), true);
+    return this.access.approve(
+      await this.principal(req, true),
+      p,
+      token(body),
+      true,
+    );
   }
   @Post('patients/:patientId/access/invitations/:id/revoke')
   async revokeInvitation(

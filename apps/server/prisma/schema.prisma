@@ -66,6 +66,21 @@ model AuthRateLimit {
   @@schema("fmv")
 }
 
+model TokenRejection {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  surface     String
+  reason      String
+  targetId    String?  @map("target_id") @db.Uuid
+  patientId   String?  @map("patient_id") @db.Uuid
+  windowStart DateTime @map("window_start") @db.Timestamptz(3)
+  count       Int      @default(1)
+
+  @@unique([surface, reason, targetId, windowStart], map: "token_rejections_key")
+  @@index([windowStart], map: "token_rejections_window")
+  @@map("token_rejections")
+  @@schema("fmv")
+}
+
 model AppAccount {
  activationIssued ProfileActivation[] @relation("ActivationIssuer")
  activationClaims ProfileActivation[] @relation("ActivationClaimant")
