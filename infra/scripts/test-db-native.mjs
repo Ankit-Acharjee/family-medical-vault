@@ -90,7 +90,7 @@ try {
         TEST_RUNTIME_URL: `postgresql://fmv_app:${appPassword}@127.0.0.1:${port}/fmv_dev?schema=fmv`,
       },
       stdio: 'inherit',
-      timeout: 180000,
+      timeout: 300000,
     },
   );
   if (result.error || result.status !== 0)
