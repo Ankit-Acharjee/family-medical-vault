@@ -471,7 +471,7 @@ test('disposable PostgreSQL migration and runtime security lifecycle', async (t)
         );
         assert.equal(
           result.rowCount,
-          37,
+          41,
           'All reviewed foundation through account lifecycle migrations must exist',
         );
         assert.equal(
