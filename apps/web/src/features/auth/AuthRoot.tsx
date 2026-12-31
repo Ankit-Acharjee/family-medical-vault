@@ -515,23 +515,31 @@ export function AuthRoot({ children }: { children: ReactNode }) {
           </div>
           <SignOutEverywhereControls
             busy={busy}
-            onConfirm={() =>
-              action(async () => {
+            onConfirm={async () => {
+              let ok = true;
+              await action(async () => {
                 let done = false;
                 try {
                   await request('logout-all', bootstrap?.csrf, {});
                   done = true;
-                } finally {
-                  clearIncomingLink();
-                  setAccount(null);
-                  window.location.hash = 'auth-login';
-                  if (done)
-                    setLifecycleNotice(
-                      "You're signed out on all your devices.",
-                    );
+                } catch (error) {
+                  // Only a gone session means signed out; otherwise stay put.
+                  if (
+                    !(error instanceof AuthRequestError) ||
+                    error.status !== 401
+                  ) {
+                    ok = false;
+                    return;
+                  }
                 }
-              })
-            }
+                clearIncomingLink();
+                setAccount(null);
+                window.location.hash = 'auth-login';
+                if (done)
+                  setLifecycleNotice("You're signed out on all your devices.");
+              });
+              return ok;
+            }}
           />
           <AccountLifecycleControls
             key={account.contextId}

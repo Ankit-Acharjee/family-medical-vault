@@ -15,9 +15,10 @@ export function SignOutEverywhereControls({
   onConfirm,
 }: {
   busy: boolean;
-  onConfirm: () => Promise<void>;
+  onConfirm: () => Promise<boolean>;
 }) {
   const [open, setOpen] = useState(false);
+  const [error, setError] = useState('');
   return (
     <section
       aria-labelledby="sign-out-everywhere-heading"
@@ -38,7 +39,9 @@ export function SignOutEverywhereControls({
         <Dialog
           open={open}
           onOpenChange={(next) => {
-            if (!busy) setOpen(next);
+            if (busy) return;
+            setOpen(next);
+            setError('');
           }}
         >
           <DialogTrigger asChild>
@@ -59,6 +62,11 @@ export function SignOutEverywhereControls({
                 you use.
               </DialogDescription>
             </DialogHeader>
+            {error && (
+              <p className="text-sm text-destructive" role="alert">
+                {error}
+              </p>
+            )}
             <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
               <DialogClose asChild>
                 <Button type="button" variant="outline" disabled={busy}>
@@ -68,7 +76,15 @@ export function SignOutEverywhereControls({
               <Button
                 type="button"
                 disabled={busy}
-                onClick={() => void onConfirm()}
+                onClick={() => {
+                  setError('');
+                  void onConfirm().then((ok) => {
+                    if (!ok)
+                      setError(
+                        "We couldn't sign you out everywhere. Please try again.",
+                      );
+                  });
+                }}
               >
                 {busy ? 'Signing out…' : 'Sign out everywhere'}
               </Button>

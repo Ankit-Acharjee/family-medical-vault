@@ -22,7 +22,14 @@ export async function verifyTemporaryLinks(f) {
   } = f;
   const links = new TemporaryLinksService(runtimeUrl.href, service.objects),
     other = new TemporaryLinksService(runtimeUrl.href),
-    status = (n) => (e) => e.getStatus?.() === n;
+    status = (n) => (e) => e.getStatus?.() === n,
+    rejections = async (target) =>
+      (
+        await runtime.query(
+          'SELECT reason,patient_id AS "patientId" FROM fmv.token_rejections WHERE surface=\'temporary.link\' AND target_id=$1::uuid GROUP BY reason,patient_id',
+          [target],
+        )
+      ).rows;
   const upload = await intake.begin(
     patient.id,
     {
@@ -193,6 +200,9 @@ export async function verifyTemporaryLinks(f) {
     await links.revoke(principal, patient.id, created.link.id);
     await links.revoke(principal, patient.id, created.link.id);
     await assert.rejects(links.inspect(created.token), status(404));
+    assert.deepEqual(await rejections(created.link.id), [
+      { reason: 'revoked', patientId: patient.id },
+    ]);
     const lifecycle = await links.create(
       principal,
       patient.id,
@@ -202,6 +212,9 @@ export async function verifyTemporaryLinks(f) {
     await assert.rejects(links.inspect(lifecycle.token), status(404));
     await service.changeTrash(principal, patient.id, id, 'restore', {});
     await assert.rejects(links.inspect(lifecycle.token), status(404));
+    assert.deepEqual(await rejections(lifecycle.link.id), [
+      { reason: 'superseded', patientId: patient.id },
+    ]);
     assert.equal(
       (await links.list(principal, patient.id)).links.find(
         (l) => l.id === lifecycle.link.id,
@@ -228,6 +241,9 @@ export async function verifyTemporaryLinks(f) {
       );
     }
     await assert.rejects(links.inspect(expiry.token), status(404));
+    assert.deepEqual(await rejections(expiry.link.id), [
+      { reason: 'expired', patientId: patient.id },
+    ]);
     const delivery = await links.create(
         principal,
         patient.id,

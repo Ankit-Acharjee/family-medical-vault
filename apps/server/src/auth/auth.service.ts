@@ -134,6 +134,10 @@ export class AuthService implements OnModuleDestroy {
       throw new ServiceUnavailableException();
     }
   }
+  private async unlimit(scope: string, subject: string, period = 15 * 60_000) {
+    const bucket = Math.floor(Date.now() / period);
+    await this.ready().store.unlimit(digest(`${scope}:${subject}:${bucket}`));
+  }
   async discard(id: string | undefined) {
     if (!validOpaque(id)) return;
     const { store } = this.ready();
@@ -374,6 +378,7 @@ export class AuthService implements OnModuleDestroy {
       hash: string,
     ) => Promise<T>,
     fresh?: number,
+    recheck = true,
   ) {
     const { config, store, provider } = this.ready();
     if (!validOpaque(id)) throw new UnauthorizedException();
@@ -430,10 +435,11 @@ export class AuthService implements OnModuleDestroy {
         )
           return { error: new ReauthRequiredException() };
         const recent =
-          session.kind === 'account' &&
-          typeof session.refreshedAt === 'number' &&
-          session.refreshedAt <= now &&
-          now - session.refreshedAt < PROVIDER_RECHECK;
+          !recheck ||
+          (session.kind === 'account' &&
+            typeof session.refreshedAt === 'number' &&
+            session.refreshedAt <= now &&
+            now - session.refreshedAt < PROVIDER_RECHECK);
         try {
           if (!recent) {
             // Serialize refresh under a database row lock across all API processes.
@@ -738,7 +744,12 @@ export class AuthService implements OnModuleDestroy {
       throw new ReauthFailedException();
     }
     try {
-      return await this.elevate(id!, next, 'password');
+      const rotated = await this.elevate(id!, next, 'password');
+      await this.unlimit(
+        'reauth',
+        digest(`${config.providerUrl}\0${verified.provider.user.id}`),
+      ).catch(() => undefined);
+      return rotated;
     } catch (error) {
       await provider.logout(next.access_token).catch(() => undefined);
       throw error instanceof UnauthorizedException
@@ -765,11 +776,12 @@ export class AuthService implements OnModuleDestroy {
       url: provider.google(redirect, challenge(flow.verifier), true),
     };
   }
-  // Ends every app session for this person. The local generation bump commits
-  // before any provider call, so a provider failure cannot leave one usable.
+  // Ends every app session for this person. The session is checked locally,
+  // and the generation bump commits before any provider call, so a provider
+  // outage can neither block it nor leave a session usable.
   async logoutAll(id: string | undefined) {
     const { config, provider, store } = this.ready();
-    await this.session(id, 'account', async (s) => s);
+    await this.session(id, 'account', async (s) => s, undefined, false);
     const consumed = await store.takeUser(digest(id!));
     if (!consumed) throw new UnauthorizedException();
     let session: LoginSession;
@@ -783,7 +795,16 @@ export class AuthService implements OnModuleDestroy {
       return;
     }
     try {
-      await provider.logout(session.provider.access_token, true);
+      try {
+        await provider.logout(session.provider.access_token, true);
+      } catch (error) {
+        if (!(error instanceof UnauthorizedException)) throw error;
+        // The access token may have expired; refresh once and retry.
+        const refreshed = await provider.refresh(
+          session.provider.refresh_token,
+        );
+        await provider.logout(refreshed.access_token, true);
+      }
     } catch (error) {
       if (!(error instanceof UnauthorizedException))
         logKind('auth_global_logout_failed', error);

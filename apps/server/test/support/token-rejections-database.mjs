@@ -10,7 +10,7 @@ import { TemporaryLinksService } from '../../dist/sharing/temporary-links.servic
 import { MemoryObjectStore } from '../../dist/documents/memory-object-store.js';
 import { PrismaAuthStore } from '../../dist/auth/auth.store.js';
 import { AuthService } from '../../dist/auth/auth.service.js';
-import { opaque } from '../../dist/auth/auth.crypto.js';
+import { digest, opaque } from '../../dist/auth/auth.crypto.js';
 import { FakeProvider } from './auth-fixture.mjs';
 
 // Rejected token uses are audited after rollback, never change the 404 and
@@ -58,6 +58,13 @@ export async function verifyTokenRejections({ owner, runtime, runtimeUrl }) {
       await runtime.query(
         "SELECT coalesce(sum(count),0)::int AS n FROM fmv.token_rejections WHERE surface=$1 AND reason='unknown' AND target_id IS NULL",
         [surface],
+      )
+    ).rows[0].n;
+  const reasonCount = async (surface, reason) =>
+    (
+      await runtime.query(
+        'SELECT coalesce(sum(count),0)::int AS n FROM fmv.token_rejections WHERE surface=$1 AND reason=$2 AND target_id IS NULL',
+        [surface, reason],
       )
     ).rows[0].n;
   const dbExpiry = async (milliseconds) =>
@@ -138,6 +145,38 @@ export async function verifyTokenRejections({ owner, runtime, runtimeUrl }) {
     assert.deepEqual(await reasons('caregiver.invitation', revoked.id), [
       'revoked',
     ]);
+
+    const stale = await access.create(principal, patient.id, proposal);
+    // Owner-side fixture time travel through a temporary policy (FORCE RLS).
+    await owner.query(
+      'CREATE POLICY synthetic_invitation_age ON fmv.access_invitations FOR ALL TO CURRENT_USER USING (true) WITH CHECK (true)',
+    );
+    try {
+      const aged = await owner.query(
+        "UPDATE fmv.access_invitations SET created_at=created_at-interval '2 hours',expires_at=expires_at-interval '2 hours' WHERE id=$1::uuid",
+        [stale.id],
+      );
+      assert.equal(aged.rowCount, 1);
+    } finally {
+      await owner.query(
+        'DROP POLICY synthetic_invitation_age ON fmv.access_invitations',
+      );
+    }
+    await notFound(access.claim(recipient, stale.token));
+    assert.deepEqual(await rows('caregiver.invitation', stale.id), [
+      { reason: 'expired', patientId: patient.id, count: 1 },
+    ]);
+
+    // Sign-in links: an expired flow is recorded without a target or patient.
+    const expiredLinks = await reasonCount('auth.link', 'expired');
+    const flow = await auth.begin('google');
+    const agedFlow = await runtime.query(
+      "UPDATE fmv.auth_sessions SET expires_at=clock_timestamp()-interval '1 second' WHERE id_hash=$1",
+      [digest(flow.id)],
+    );
+    assert.equal(agedFlow.rowCount, 1);
+    await assert.rejects(auth.callback(flow.id, 'code', opaque()));
+    assert.equal(await reasonCount('auth.link', 'expired'), expiredLinks + 1);
 
     // Emergency QR: expired, revoked and superseded.
     const fields = {

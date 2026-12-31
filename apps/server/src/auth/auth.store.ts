@@ -43,6 +43,7 @@ export abstract class AuthStore {
     work: (record: StoredSession | null, tx: SessionTransaction) => Promise<T>,
   ): Promise<T>;
   abstract limit(id: string, until: Date, maximum: number): Promise<boolean>;
+  abstract unlimit(id: string): Promise<void>;
   abstract close(): Promise<void>;
   abstract cleanup(): Promise<void>;
   // These return only after consumption has committed, before provider effects.
@@ -197,6 +198,9 @@ export class PrismaAuthStore extends AuthStore {
       { count: number }[]
     >`INSERT INTO fmv.auth_rate_limits (id, count, expires_at) VALUES (${id}, 1, ${until.toISOString()}::timestamptz) ON CONFLICT (id) DO UPDATE SET count = LEAST(fmv.auth_rate_limits.count + 1, ${maximum + 1}) RETURNING count`;
     return (rows[0]?.count ?? maximum + 1) <= maximum;
+  }
+  async unlimit(id: string) {
+    await this.db.$executeRaw`DELETE FROM fmv.auth_rate_limits WHERE id=${id}`;
   }
   async cleanup() {
     await this.db

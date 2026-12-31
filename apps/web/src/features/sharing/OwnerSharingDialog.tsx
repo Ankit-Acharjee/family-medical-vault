@@ -30,6 +30,7 @@ import {
 } from '../documents/OriginalSelection';
 import { ManualApiError, useManualResource } from '../manual-readings/api';
 import { sharingJson } from './api';
+import { requestTimeout } from '../../lib/reauth';
 import { temporaryShareUrl } from './incoming-share';
 export function OwnerSharingDialog({
   patientId,
@@ -142,7 +143,7 @@ export function OwnerSharingDialog({
     controller.current = abort;
     setPhase(kind);
     setNotice('');
-    const timer = window.setTimeout(() => abort.abort(), 25000);
+    const clearTimer = requestTimeout(() => abort.abort(), 25000);
     try {
       let result: unknown;
       if (kind === 'create') {
@@ -239,7 +240,7 @@ export function OwnerSharingDialog({
         );
       }
     } finally {
-      window.clearTimeout(timer);
+      clearTimer();
       if (controller.current === abort) {
         controller.current = null;
         if (kind === 'prepare' && context.current.signature !== version)

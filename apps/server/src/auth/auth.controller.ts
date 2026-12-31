@@ -9,6 +9,7 @@ import {
   Res,
   UseGuards,
   ServiceUnavailableException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { ApiProperty, ApiTags } from '@nestjs/swagger';
 import {
@@ -375,9 +376,13 @@ export class AuthController {
   ) {
     try {
       await this.auth.logoutAll(this.read(request, 'session'));
-    } finally {
-      clearCookie(response, this.auth.config!.secure, 'session');
+    } catch (error) {
+      // Keep the cookie on a temporary failure so the person can retry.
+      if (error instanceof UnauthorizedException)
+        clearCookie(response, this.auth.config!.secure, 'session');
+      throw error;
     }
+    clearCookie(response, this.auth.config!.secure, 'session');
     return { ok: true };
   }
   @Post('logout')

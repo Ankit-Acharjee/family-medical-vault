@@ -20,6 +20,10 @@ async function setup(page: Page, creator = false) {
     expect(req.url()).not.toContain(secret);
     if (path === '/api/auth/bootstrap')
       return json({ enabled: true, csrf: 'c'.repeat(43) });
+    if (path === '/api/auth/reauthenticate') {
+      mode = 'ok';
+      return json({ ok: true });
+    }
     if (path === '/api/auth/account')
       return json({
         email: 'fixture@example.test',
@@ -74,6 +78,8 @@ async function setup(page: Page, creator = false) {
           state: mode === 'accepted' ? 'accepted' : 'claimed',
         });
       }
+      if (mode === 'reauth')
+        return json({ error: { code: 'REAUTH_REQUIRED' } }, 403);
       if (path.endsWith('/approve')) {
         expect(req.postDataJSON().claimantRef).toBe(ref);
         if (row) row = { ...row, state: 'accepted' };
@@ -338,4 +344,24 @@ test('claimant refresh requires fresh review consent and hides denied target met
   await expect(
     page.getByText('Profile: SYNTHETIC intended profile', { exact: true }),
   ).toHaveCount(0);
+});
+test('time spent confirming it is you never times out the activation link request', async ({
+  page,
+}) => {
+  await page.clock.install();
+  const f = await setup(page, true);
+  f.mode('reauth');
+  await issue(page);
+  const sheet = page.getByRole('dialog', { name: "Confirm it's you" });
+  await expect(sheet).toBeVisible();
+  await page.clock.runFor(30_000);
+  await sheet.getByLabel('Password').fill('synthetic-password');
+  await sheet.getByRole('button', { name: 'Continue' }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(
+    dialog(page).getByLabel('Secret activation link — copy now'),
+  ).toHaveValue(new RegExp('#activate=' + secret + '$'));
+  expect(f.writes).toHaveLength(2);
+  expect(f.writes[1]).toEqual(f.writes[0]);
+  expect(f.errors).toEqual([]);
 });

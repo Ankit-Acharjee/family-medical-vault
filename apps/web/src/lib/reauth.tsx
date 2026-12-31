@@ -16,7 +16,10 @@ type Confirm = () => Promise<boolean>;
 
 let confirmHandler: Confirm | null = null;
 let pending: Promise<boolean> | null = null;
+const pauseListeners = new Set<(waiting: boolean) => void>();
 const returnKey = 'fmv.reauth.return';
+// Kept until dismissed so it survives the host remount on returning.
+let returnNotice = '';
 
 export class ReauthCancelledError extends Error {
   constructor() {
@@ -27,10 +30,39 @@ export class ReauthCancelledError extends Error {
 // Concurrent sensitive requests share one "Confirm it's you" sheet.
 export function confirmIdentity(): Promise<boolean> {
   if (!confirmHandler) return Promise.resolve(false);
-  pending ??= confirmHandler().finally(() => {
-    pending = null;
-  });
+  if (!pending) {
+    pending = confirmHandler().finally(() => {
+      pending = null;
+      for (const listener of [...pauseListeners]) listener(false);
+    });
+    for (const listener of [...pauseListeners]) listener(true);
+  }
   return pending;
+}
+
+// Request timeout that stops while "Confirm it's you" is open and starts
+// again in full afterwards, so time spent confirming never fails the request.
+export function requestTimeout(onTimeout: () => void, ms: number) {
+  let timer: number | undefined;
+  const stop = () => {
+    window.clearTimeout(timer);
+    timer = undefined;
+  };
+  const start = () => {
+    stop();
+    timer = window.setTimeout(() => {
+      clear();
+      onTimeout();
+    }, ms);
+  };
+  const listener = (waiting: boolean) => (waiting ? stop() : start());
+  function clear() {
+    stop();
+    pauseListeners.delete(listener);
+  }
+  pauseListeners.add(listener);
+  if (!pending) start();
+  return clear;
 }
 
 export async function needsReauth(response: Response) {
@@ -148,6 +180,7 @@ export function ReauthHost({ method = 'password' }: { method?: Method }) {
         setPassword('');
         setError('');
         setLocked(false);
+        returnNotice = '';
         setNotice('');
         setOpen(true);
       });
@@ -161,15 +194,20 @@ export function ReauthHost({ method = 'password' }: { method?: Method }) {
 
   useEffect(() => {
     const hash = window.location.hash;
-    if (hash !== '#reauth-done' && hash !== '#reauth-error') return;
-    window.history.replaceState(null, '', returnTo());
-    window.dispatchEvent(new HashChangeEvent('hashchange'));
-    setNotice(
-      hash === '#reauth-done'
-        ? 'Thanks — please tap the button again.'
-        : "We couldn't confirm it's you. Please try again.",
-    );
+    if (hash === '#reauth-done' || hash === '#reauth-error') {
+      returnNotice =
+        hash === '#reauth-done'
+          ? 'Thanks — please tap the button again.'
+          : "We couldn't confirm it's you. Please try again.";
+      window.history.replaceState(null, '', returnTo());
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    }
+    if (returnNotice) setNotice(returnNotice);
   }, []);
+  function dismissNotice() {
+    returnNotice = '';
+    setNotice('');
+  }
 
   function finish(ok: boolean) {
     resolver.current?.(ok);
@@ -242,7 +280,7 @@ export function ReauthHost({ method = 'password' }: { method?: Method }) {
           <Button
             type="button"
             variant="ghost"
-            onClick={() => setNotice('')}
+            onClick={dismissNotice}
             className="shrink-0"
           >
             OK

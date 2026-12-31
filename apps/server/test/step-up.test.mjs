@@ -118,6 +118,56 @@ test('a provider outage during sign out everywhere still leaves every old sessio
   await assert.rejects(f.auth.account(laptop), UnauthorizedException);
 });
 
+test('sign out everywhere works during a provider outage even when the provider re-check is due', async () => {
+  const f = strict(fixture());
+  const phone = await f.auth.login(email, password);
+  await f.auth.login(email, password);
+  f.staleProviderCheck();
+  const before = f.store.lifecycle(config.providerUrl, 'fixture-user');
+  f.provider.failure = new ProviderUnavailableResponse();
+  await f.auth.logoutAll(phone);
+  assert.equal(userRows(f).length, 0);
+  const after = f.store.lifecycle(config.providerUrl, 'fixture-user');
+  assert.ok(BigInt(after.generation) > BigInt(before.generation));
+});
+
+test('sign out everywhere refreshes an expired provider token once to sign out globally', async () => {
+  const f = strict(fixture());
+  const phone = await f.auth.login(email, password);
+  const calls = [];
+  const logout = f.provider.logout.bind(f.provider);
+  let first = true;
+  f.provider.logout = async (access, global) => {
+    calls.push(access);
+    if (first) {
+      first = false;
+      throw new UnauthorizedException();
+    }
+    return logout(access, global);
+  };
+  await f.auth.logoutAll(phone);
+  assert.equal(calls.length, 2);
+  assert.notEqual(calls[0], calls[1]);
+  assert.equal(f.provider.tokens.size, 0);
+});
+
+test('HTTP sign out everywhere keeps the cookie when it could not finish', async () =>
+  server(async ({ call, jar, auth, store }) => {
+    const other = await auth.login(email, password);
+    const takeUser = store.takeUser.bind(store);
+    store.takeUser = async () => {
+      throw new ServiceUnavailableException();
+    };
+    const failed = await call('/api/auth/logout-all', {});
+    assert.equal(failed.status, 503);
+    assert.ok(jar.has('fmv_session'));
+    assert.equal((await call('/api/auth/account')).status, 200);
+    store.takeUser = takeUser;
+    assert.equal((await call('/api/auth/logout-all', {})).status, 200);
+    assert.ok(!jar.has('fmv_session'));
+    await assert.rejects(auth.account(other), UnauthorizedException);
+  }));
+
 test('HTTP sign out everywhere requires origin and CSRF, clears the cookie and kills other devices', async () =>
   server(async ({ call, jar, auth }) => {
     const other = await auth.login(email, password);
@@ -220,6 +270,22 @@ test('a wrong password keeps the session; the fifth wrong password ends it', asy
     UnauthorizedException,
   );
   assert.equal(f.store.rows.has(digest(id)), false);
+});
+
+test('a correct password clears earlier wrong tries', async () => {
+  const f = strict(fixture());
+  let id = await f.auth.login(email, password);
+  for (let i = 0; i < 4; i++)
+    await assert.rejects(
+      f.auth.reauthenticate(id, 'wrong-password'),
+      ReauthFailedException,
+    );
+  id = await f.auth.reauthenticate(id, password);
+  await assert.rejects(
+    f.auth.reauthenticate(id, 'wrong-password'),
+    ReauthFailedException,
+  );
+  assert.ok(f.store.rows.has(digest(id)));
 });
 
 test('a provider refusal during confirmation keeps the session and counts no failure', async () => {

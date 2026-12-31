@@ -14,6 +14,7 @@ import type {
   EmergencyQrSummary,
 } from '@fmv/contracts';
 import { sharingJson as postJson } from '../sharing/api';
+import { requestTimeout } from '../../lib/reauth';
 import {
   manualJson,
   ManualApiError as EmergencyQrApiError,
@@ -95,7 +96,7 @@ export function EmergencyQrDialog({
   const [uncertainCreate, setUncertainCreate] = useState(false);
   const controllers = useRef(new Set<AbortController>());
   const actionBusy = useRef(false);
-  const requestTimers = useRef(new Map<AbortController, number>());
+  const requestTimers = useRef(new Map<AbortController, () => void>());
   const timedOut = useRef(new WeakSet<AbortController>());
   const createOperation = useRef<{
     sourceRevision: number;
@@ -110,15 +111,15 @@ export function EmergencyQrDialog({
   function newController() {
     const controller = new AbortController();
     controllers.current.add(controller);
-    const timer = window.setTimeout(() => {
+    const clearTimer = requestTimeout(() => {
       timedOut.current.add(controller);
       controller.abort();
     }, 15000);
-    requestTimers.current.set(controller, timer);
+    requestTimers.current.set(controller, clearTimer);
     controller.signal.addEventListener(
       'abort',
       () => {
-        window.clearTimeout(timer);
+        clearTimer();
         requestTimers.current.delete(controller);
       },
       { once: true },
@@ -127,8 +128,7 @@ export function EmergencyQrDialog({
   }
 
   function finishController(controller: AbortController) {
-    const timer = requestTimers.current.get(controller);
-    if (timer !== undefined) window.clearTimeout(timer);
+    requestTimers.current.get(controller)?.();
     requestTimers.current.delete(controller);
     return controllers.current.delete(controller);
   }
@@ -243,7 +243,7 @@ export function EmergencyQrDialog({
     return () => {
       for (const controller of pending) controller.abort();
       pending.clear();
-      for (const timer of timers.values()) window.clearTimeout(timer);
+      for (const clearTimer of timers.values()) clearTimer();
       timers.clear();
       createOperation.current = null;
     };

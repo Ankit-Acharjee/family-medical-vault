@@ -145,6 +145,9 @@ export class MemoryStore extends AuthStore {
     this.counters.set(id, count);
     return count <= max;
   }
+  async unlimit(id) {
+    this.counters.delete(id);
+  }
   async take(idHash) {
     return this.locked(idHash, async (row, tx) => {
       await tx.remove(idHash);

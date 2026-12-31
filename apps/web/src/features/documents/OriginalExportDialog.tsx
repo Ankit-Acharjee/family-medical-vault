@@ -21,6 +21,7 @@ import {
 } from '../../components/ui/dialog';
 import { ManualApiError } from '../manual-readings/api';
 import { originalExportRequest } from './original-export-api';
+import { requestTimeout } from '../../lib/reauth';
 export function OriginalExportDialog({
   patientId,
   patientName,
@@ -89,7 +90,7 @@ export function OriginalExportDialog({
       context = signature;
     controller.current = abort;
     setPhase('pending');
-    const timer = window.setTimeout(() => abort.abort(), 65000);
+    const clearTimer = requestTimeout(() => abort.abort(), 65000);
     try {
       const result = await originalExportRequest(
         patientId,
@@ -153,7 +154,7 @@ export function OriginalExportDialog({
             : 'failed',
         );
     } finally {
-      window.clearTimeout(timer);
+      clearTimer();
       if (controller.current === abort) {
         controller.current = null;
         if (current.current.signature !== context) setPhase('idle');

@@ -20,7 +20,14 @@ export async function verifyProfileActivation(runtimeUrl, owner) {
       },
       delegate = { ...principal, subject: randomUUID() },
       fresh = () => ({ ...principal, subject: randomUUID() }),
-      status = (n) => (e) => e.getStatus?.() === n;
+      status = (n) => (e) => e.getStatus?.() === n,
+      rejections = async (target) =>
+        (
+          await runtime.query(
+            'SELECT reason,patient_id AS "patientId" FROM fmv.token_rejections WHERE surface=\'profile.activation\' AND target_id=$1::uuid GROUP BY reason,patient_id',
+            [target],
+          )
+        ).rows;
     await people.create(principal, 'SYNTHETIC creator');
     await people.create(delegate, 'SYNTHETIC delegate');
     const make = async () => {
@@ -93,6 +100,9 @@ export async function verifyProfileActivation(runtimeUrl, owner) {
     );
     assert.equal(await people.find(claimant), null);
     await assert.rejects(service.claim(fresh(), first.token), status(404));
+    assert.deepEqual(await rejections(first.activation.id), [
+      { reason: 'consumed', patientId: patient.id },
+    ]);
     const stored = (
       await runtime.query(
         'SELECT owner_account_id,storage_namespace FROM fmv.persons WHERE id=$1',
@@ -221,6 +231,9 @@ export async function verifyProfileActivation(runtimeUrl, owner) {
     await service.revoke(principal, revokedPatient.id, revoked.activation.id);
     await service.revoke(principal, revokedPatient.id, revoked.activation.id);
     await assert.rejects(service.claim(fresh(), revoked.token), status(404));
+    assert.deepEqual(await rejections(revoked.activation.id), [
+      { reason: 'revoked', patientId: revokedPatient.id },
+    ]);
     const expiredPatient = await make(),
       expired = await issue(expiredPatient.id);
     await owner.query(
@@ -237,6 +250,9 @@ export async function verifyProfileActivation(runtimeUrl, owner) {
       );
     }
     await assert.rejects(service.claim(fresh(), expired.token), status(404));
+    assert.deepEqual(await rejections(expired.activation.id), [
+      { reason: 'expired', patientId: expiredPatient.id },
+    ]);
     assert.equal(
       (await service.list(principal, expiredPatient.id)).activations[0].state,
       'expired',
@@ -248,6 +264,9 @@ export async function verifyProfileActivation(runtimeUrl, owner) {
       [lostPatient.id],
     );
     await assert.rejects(service.claim(fresh(), lost.token), status(404));
+    assert.deepEqual(await rejections(lost.activation.id), [
+      { reason: 'not_permitted', patientId: lostPatient.id },
+    ]);
     await assert.rejects(
       service.revoke(principal, lostPatient.id, lost.activation.id),
       status(404),

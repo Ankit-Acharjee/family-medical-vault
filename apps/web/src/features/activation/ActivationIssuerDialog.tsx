@@ -22,6 +22,7 @@ import {
 import { useStableDialogHeight } from '../../components/ui/use-stable-dialog-height';
 import { ManualApiError, useManualResource } from '../manual-readings/api';
 import { sharingJson } from '../sharing/api';
+import { requestTimeout } from '../../lib/reauth';
 import { activationUrl } from './incoming-activation';
 type Operation = {
   kind: 'issue' | 'approve' | 'revoke';
@@ -110,7 +111,7 @@ export function ActivationIssuerDialog({
     busy.current = true;
     setPhase('pending');
     setNotice('');
-    const timer = window.setTimeout(() => abort.abort(), 15000);
+    const clearTimer = requestTimeout(() => abort.abort(), 15000);
     try {
       const value = await sharingJson(op.path, op.body, abort.signal);
       abort.signal.throwIfAborted();
@@ -183,7 +184,7 @@ export function ActivationIssuerDialog({
         );
       }
     } finally {
-      window.clearTimeout(timer);
+      clearTimer();
       if (request.current === abort) {
         request.current = null;
         busy.current = false;
