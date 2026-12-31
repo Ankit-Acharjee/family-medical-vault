@@ -1,0 +1,42 @@
+# One origin for the SPA and API (the __Host- cookies and Origin checks need it).
+# Run the API with TRUST_PROXY=1, published on 127.0.0.1:3000 only.
+{$FMV_DOMAIN} {
+	encode zstd gzip
+
+	header {
+		defer
+		Strict-Transport-Security "max-age=31536000"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; font-src 'self'; connect-src 'self'; frame-src blob:; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+		Referrer-Policy "no-referrer"
+		X-Content-Type-Options "nosniff"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		-Server
+	}
+
+	handle /api/* {
+		request_body {
+			max_size 30MB
+		}
+		reverse_proxy 127.0.0.1:3000
+	}
+
+	# Hashed bundles only; a missing asset is a 404, never the SPA shell.
+	handle /assets/* {
+		root * {$FMV_WEB_ROOT:/srv/web}
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	handle {
+		root * {$FMV_WEB_ROOT:/srv/web}
+		@ocr path /ocr-assets/*
+		header @ocr Cache-Control "no-cache"
+		@icons path /icons/*
+		header @icons Cache-Control "public, max-age=86400"
+		@shell not path /ocr-assets/* /icons/*
+		header @shell Cache-Control "no-store"
+		try_files {path} /index.html
+		file_server
+	}
+}

@@ -6,6 +6,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module.js';
 import { HttpErrorFilter } from './common/http-error.filter.js';
 import { requestContext } from './common/request-context.js';
+import { trustProxySetting } from './common/trust-proxy.js';
 import type { RequestLog } from './common/request-context.js';
 import type { AuthService } from './auth/auth.service.js';
 import type { PersonStore } from './identity/person.store.js';
@@ -20,8 +21,14 @@ export async function createApplication(
     people?: PersonStore;
     access?: AccessStore;
     documents?: DocumentsService;
+    trustProxy?: string;
   } = {},
 ) {
+  const trustProxy = trustProxySetting(
+    options.trustProxy ?? process.env['TRUST_PROXY'],
+    options.trustProxy === undefined &&
+      process.env['NODE_ENV'] === 'production',
+  );
   // Nest's default logger can include exception details. All HTTP logging is allowlisted.
   const app = await NestFactory.create<NestExpressApplication>(
     AppModule.register(
@@ -37,6 +44,8 @@ export async function createApplication(
     },
   );
   app.disable('x-powered-by');
+  // Trust only proxy hops you control; the API must be unreachable otherwise.
+  if (trustProxy !== undefined) app.set('trust proxy', trustProxy);
   app.use(
     requestContext(
       options.log ??

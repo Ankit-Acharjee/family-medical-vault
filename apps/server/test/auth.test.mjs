@@ -376,7 +376,7 @@ test('HTTP cookies are opaque/HttpOnly; logout and replay fail even if provider 
     assert.equal((await call('account')).status, 401);
     assert.ok(!JSON.stringify(events).includes('synthetic-private'));
     assert.ok(!JSON.stringify(events).includes('fixture@example.test'));
-    for (const event of events)
+    for (const { errorKind, ...event } of events) {
       assert.deepEqual(Object.keys(event).sort(), [
         'durationMs',
         'event',
@@ -384,6 +384,11 @@ test('HTTP cookies are opaque/HttpOnly; logout and replay fail even if provider 
         'requestId',
         'status',
       ]);
+      if (errorKind !== undefined) {
+        assert.ok(event.status >= 500, 'errorKind only on server errors');
+        assert.match(errorKind, /^[A-Za-z0-9:<_]{1,160}$/);
+      }
+    }
   }));
 
 test('HTTP limiter storage failure is sanitized and retains the session for recovery', async () =>

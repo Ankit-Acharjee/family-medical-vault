@@ -2,6 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: './e2e',
+  testIgnore: ['csp-preview.spec.ts'], // needs production headers: playwright.preview.config.ts
   fullyParallel: true,
   forbidOnly: Boolean(process.env['CI']),
   retries: 0,

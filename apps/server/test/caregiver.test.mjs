@@ -397,7 +397,7 @@ test('authorization denials and unexpected caregiver failures return generic res
       'synthetic@example.test',
     ])
       assert.ok(!serialized.includes(value));
-    for (const event of f.events)
+    for (const { errorKind, ...event } of f.events) {
       assert.deepEqual(Object.keys(event).sort(), [
         'durationMs',
         'event',
@@ -405,6 +405,11 @@ test('authorization denials and unexpected caregiver failures return generic res
         'requestId',
         'status',
       ]);
+      if (errorKind !== undefined) {
+        assert.ok(event.status >= 500, 'errorKind only on server errors');
+        assert.match(errorKind, /^[A-Za-z0-9:<_]{1,160}$/);
+      }
+    }
   }));
 
 test('successful token operations return no-store responses and keep tokens, identity and scope out of request logs', async () =>

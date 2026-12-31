@@ -3,6 +3,7 @@ import type { NextFunction, Request, Response } from 'express';
 
 export interface RequestContext extends Request {
   requestId: string;
+  errorKind?: string;
 }
 
 export interface RequestEvent {
@@ -11,6 +12,7 @@ export interface RequestEvent {
   method: string;
   status: number;
   durationMs: number;
+  errorKind?: string;
 }
 
 export type RequestLog = (event: RequestEvent) => void;
@@ -23,6 +25,9 @@ export function requestContext(log: RequestLog) {
     response.setHeader('X-Request-ID', requestId);
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('Referrer-Policy', 'no-referrer');
+    response.setHeader('X-Frame-Options', 'DENY');
+    response.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     response.on('finish', () => {
       log({
         event: 'http_request',
@@ -40,6 +45,9 @@ export function requestContext(log: RequestLog) {
           : 'OTHER',
         status: response.statusCode,
         durationMs: Math.round(performance.now() - started),
+        ...((request as RequestContext).errorKind
+          ? { errorKind: (request as RequestContext).errorKind }
+          : {}),
       });
     });
     next();

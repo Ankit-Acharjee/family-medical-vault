@@ -2,6 +2,7 @@ import { Catch, HttpException } from '@nestjs/common';
 import type { ArgumentsHost, ExceptionFilter } from '@nestjs/common';
 import type { Response } from 'express';
 import type { RequestContext } from './request-context.js';
+import { errorKind } from './error-kind.js';
 
 const errors: Record<number, [string, string]> = {
   400: ['BAD_REQUEST', 'The request is invalid.'],
@@ -22,6 +23,13 @@ export class HttpErrorFilter implements ExceptionFilter {
     const response = context.getResponse<Response>();
     const status =
       exception instanceof HttpException ? exception.getStatus() : 500;
+    if (status >= 500) {
+      const cause = (exception as { cause?: unknown } | null)?.cause;
+      request.errorKind =
+        cause === undefined
+          ? errorKind(exception)
+          : `${errorKind(exception)}<${errorKind(cause)}`;
+    }
     const [code, message] =
       errors[status] ??
       (status >= 500

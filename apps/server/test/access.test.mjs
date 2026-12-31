@@ -492,7 +492,7 @@ test('patient-list failures and absent resource routes reveal no patient content
       'sensitive',
     ])
       assert.ok(!serialized.includes(privateValue));
-    for (const event of events)
+    for (const { errorKind, ...event } of events) {
       assert.deepEqual(Object.keys(event).sort(), [
         'durationMs',
         'event',
@@ -500,4 +500,9 @@ test('patient-list failures and absent resource routes reveal no patient content
         'requestId',
         'status',
       ]);
+      if (errorKind !== undefined) {
+        assert.ok(event.status >= 500, 'errorKind only on server errors');
+        assert.match(errorKind, /^[A-Za-z0-9:<_]{1,160}$/);
+      }
+    }
   }));

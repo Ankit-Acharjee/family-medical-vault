@@ -1,6 +1,7 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 import { PrismaClient } from '../generated/prisma/client.js';
+import { errorKind } from './error-kind.js';
 
 // Only documents work waits on access/manifests, which wait on nothing: no deadlock.
 export type PoolTier = 'primary' | 'documents' | 'access' | 'manifests';
@@ -47,7 +48,11 @@ export function createSharedPrismaClient(
     });
     pool.setMaxListeners(64);
     // Unhandled idle-client errors would crash the process.
-    pool.on('error', () => undefined);
+    pool.on('error', (error) =>
+      process.stderr.write(
+        `${JSON.stringify({ event: 'db_pool_error', tier, errorKind: errorKind(error) })}\n`,
+      ),
+    );
     shared = { pool, clients: 0 };
     pools.set(key, shared);
   }

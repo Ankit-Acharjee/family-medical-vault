@@ -1,5 +1,6 @@
 import { createApplication } from './application.js';
 import { AuthService } from './auth/auth.service.js';
+import { errorKind } from './common/error-kind.js';
 
 async function bootstrap(): Promise<void> {
   const value = process.env['PORT'] ?? '3000';
@@ -16,8 +17,10 @@ async function bootstrap(): Promise<void> {
   );
 }
 
-bootstrap().catch(() => {
+bootstrap().catch((error: unknown) => {
   // Never print raw startup errors: they may contain credentials or provider URIs.
-  process.stderr.write(`${JSON.stringify({ event: 'server_start_failed' })}\n`);
+  process.stderr.write(
+    `${JSON.stringify({ event: 'server_start_failed', errorKind: errorKind(error) })}\n`,
+  );
   process.exitCode = 1;
 });

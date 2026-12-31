@@ -115,8 +115,8 @@ export class AuthBoundaryGuard implements CanActivate {
       response.setHeader('Retry-After', '60');
       throw new HttpException('Limited', 429);
     }
-    // Limits are authoritative in the database and cannot be bypassed by changing
-    // user-agent, forwarded headers or the process serving a request.
+    // Limits are authoritative in the database. request.ip honours X-Forwarded-For
+    // only from hops matched by TRUST_PROXY (infra/deploy/README.md).
     if (request.method === 'POST' && typeof request.body?.email === 'string') {
       const allowed = await this.auth.limit(
         'email',
