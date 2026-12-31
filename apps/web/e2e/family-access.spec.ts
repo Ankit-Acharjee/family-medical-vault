@@ -156,6 +156,106 @@ test('manager sees plain scope and explicitly approves a claimed invitation', as
   await expect(page.getByText('Invitation approved.')).toBeVisible();
   expect(approvals).toBe(1);
 });
+test('approving a claimed invitation asks to confirm it is you, then retries once', async ({
+  page,
+}) => {
+  await setup(page);
+  const approvals: unknown[] = [];
+  let confirmations = 0;
+  await page.route('**/api/auth/reauthenticate', (route) => {
+    confirmations++;
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.route('**/api/patients/patient/access', (route) =>
+    route.fulfill({
+      json: {
+        grants: [],
+        invitations: [
+          {
+            id: 'i',
+            actions: ['view'],
+            scope: { kind: 'category', categoryId },
+            scopeName: 'Lab reports',
+            expiresAt: future(5),
+            state: 'claimed',
+            recipientName: 'Fixture Caregiver',
+            recipientPersonId: '00000000-0000-4000-8000-000000000002',
+          },
+        ],
+      },
+    }),
+  );
+  await page.route(
+    '**/api/patients/patient/access/invitations/i/approve',
+    (route) => {
+      approvals.push(route.request().postData());
+      return approvals.length === 1
+        ? route.fulfill({
+            status: 403,
+            json: { error: { code: 'REAUTH_REQUIRED' } },
+          })
+        : route.fulfill({ json: {} });
+    },
+  );
+  await mount(page);
+  await page.getByRole('button', { name: /Fixture/ }).click();
+  await page.getByRole('button', { name: 'Approve invitation' }).click();
+  const sheet = page.getByRole('dialog', { name: "Confirm it's you" });
+  await expect(sheet).toBeVisible();
+  await expect(page.getByText('Invitation approved.')).toHaveCount(0);
+  await sheet.getByLabel('Password').fill('synthetic-password');
+  await sheet.getByRole('button', { name: 'Continue' }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByText('Invitation approved.')).toBeVisible();
+  expect(confirmations).toBe(1);
+  expect(approvals).toHaveLength(2);
+  expect(approvals[1]).toEqual(approvals[0]);
+});
+test('cancelling the confirm-it-is-you sheet leaves the invitation unapproved', async ({
+  page,
+}) => {
+  await setup(page);
+  let approvals = 0;
+  await page.route('**/api/patients/patient/access', (route) =>
+    route.fulfill({
+      json: {
+        grants: [],
+        invitations: [
+          {
+            id: 'i',
+            actions: ['view'],
+            scope: { kind: 'category', categoryId },
+            scopeName: 'Lab reports',
+            expiresAt: future(5),
+            state: 'claimed',
+            recipientName: 'Fixture Caregiver',
+            recipientPersonId: '00000000-0000-4000-8000-000000000002',
+          },
+        ],
+      },
+    }),
+  );
+  await page.route(
+    '**/api/patients/patient/access/invitations/i/approve',
+    (route) => {
+      approvals++;
+      return route.fulfill({
+        status: 403,
+        json: { error: { code: 'REAUTH_REQUIRED' } },
+      });
+    },
+  );
+  await mount(page);
+  await page.getByRole('button', { name: /Fixture/ }).click();
+  await page.getByRole('button', { name: 'Approve invitation' }).click();
+  const sheet = page.getByRole('dialog', { name: "Confirm it's you" });
+  await expect(sheet).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByText('Nothing was changed.')).toBeVisible();
+  await expect(page.getByText('Invitation approved.')).toHaveCount(0);
+  expect(approvals).toBe(1);
+});
 test('removing access asks for confirmation first', async ({ page }) => {
   await setup(page);
   let revokes = 0;
