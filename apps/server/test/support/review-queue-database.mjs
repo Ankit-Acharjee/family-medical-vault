@@ -146,6 +146,8 @@ async function fixture(runtimeUrl, owner, label, insertGrant) {
     async close() {
       await runtime.end();
       await store.onModuleDestroy?.();
+      await access.onModuleDestroy();
+      await people.onModuleDestroy();
     },
   };
 }
