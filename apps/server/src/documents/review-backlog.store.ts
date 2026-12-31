@@ -20,6 +20,8 @@ type Tx = Prisma.TransactionClient;
 export const reviewBacklogRuleVersion =
   'lab-v1+labeled-medication-blocks-v1+diagnosis-v1';
 export const reviewRefreshLimit = 25;
+// The document list only refreshes a few badges per read; the owner queue does the bulk.
+export const listRefreshLimit = 5;
 type Current = {
   id: string;
   createdAt: Date;
@@ -142,14 +144,15 @@ export async function readReviewStatuses(
   let list = await rows(client, p, select, ids);
   const stale = list
     .filter((r) => r.rev !== null && !r.fresh)
-    .slice(0, reviewRefreshLimit);
+    .slice(0, listRefreshLimit);
   if (stale.length)
     list = await client.$transaction(
       async (db) => {
+        await db.$executeRaw`SET LOCAL statement_timeout='8s'`;
         for (const r of stale) await refreshBacklog(db, p, r.id);
         return rows(db, p, select, ids);
       },
-      { maxWait: 5000, timeout: 15000 },
+      { maxWait: 5000, timeout: 10000 },
     );
   const result = new Map<string, DocumentReviewStatus>();
   for (const r of list) {

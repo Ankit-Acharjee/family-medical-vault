@@ -103,6 +103,23 @@ test('export-only access lists the authorized original without granting preview'
     );
   }));
 
+test('document list still loads without badges when the status read fails', async () =>
+  documentSetup(async (f) => {
+    const owner = await f.login();
+    const original = await ready(f, owner);
+    f.metadata.reviewStatuses = async () =>
+      new Map([[original.documentId, 'needsReview']]);
+    let listed = await json(f, owner, 'documents');
+    assert.equal(listed.documents[0].status, 'needsReview');
+    f.metadata.reviewStatuses = async () => {
+      throw new Error('synthetic status failure');
+    };
+    listed = await json(f, owner, 'documents');
+    assert.equal(listed.documents.length, 1);
+    assert.equal(listed.documents[0].id, original.documentId);
+    assert.equal('status' in listed.documents[0], false);
+  }));
+
 test('authenticated owner intake preserves exact original through begin/content/finalize/list/preview/download without key exposure', async () =>
   documentSetup(async (f) => {
     const session = await f.login();

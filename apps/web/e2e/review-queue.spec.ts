@@ -285,16 +285,16 @@ test('document rows show a plain status badge linked to the row', async ({
   });
   const waiting = documentRow(p, 'SYNTHETIC waiting report.pdf');
   await expect(waiting).toBeVisible();
-  await expect(waiting).toHaveAccessibleDescription(/Needs review/);
+  await expect(waiting).toHaveAccessibleDescription(/Needs a check/);
   await expect(
     documentRow(p, 'SYNTHETIC checked report.pdf'),
-  ).toHaveAccessibleDescription(/Reviewed/);
+  ).toHaveAccessibleDescription(/Checked/);
   await expect(
     documentRow(p, 'SYNTHETIC scan.pdf'),
   ).toHaveAccessibleDescription(/Stored/);
   await expect(
     documentRow(p, 'SYNTHETIC export only.pdf'),
-  ).not.toHaveAccessibleDescription(/Stored|Reviewed|Needs review|Text saved/);
+  ).not.toHaveAccessibleDescription(/Stored|Checked|Needs a check|Text saved/);
   expect(
     (
       await new AxeBuilder({ page: p })

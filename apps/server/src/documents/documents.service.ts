@@ -93,16 +93,23 @@ export class DocumentsService {
     if (!this.permitted(s)) throw new NotFoundException();
     let rows: ListedDocument[];
     let categories: { id: string; name: string }[];
-    let statuses: Map<string, DocumentReviewStatus>;
     try {
       rows = await this.store.list(patientId);
       categories = await this.store.categories();
+    } catch {
+      throw new ServiceUnavailableException();
+    }
+    // Badges are optional: a failed status read must not take the list away.
+    let statuses = new Map<string, DocumentReviewStatus>();
+    try {
       statuses = await this.store.reviewStatuses(
         patientId,
         this.viewable(rows, s, categories),
       );
     } catch {
-      throw new ServiceUnavailableException();
+      process.stderr.write(
+        `${JSON.stringify({ event: 'review_status_unavailable' })}\n`,
+      );
     }
     // Re-read current grants after metadata IO; upload-only users receive readiness,
     // not document names or clinical metadata.

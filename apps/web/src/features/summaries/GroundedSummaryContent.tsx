@@ -59,7 +59,7 @@ export function GroundedSummaryContent({
             {value.coverage.laboratoryLimited && (
               <p className="text-sm text-muted-foreground">
                 {value.period
-                  ? 'There are more results in these dates than fit here. Pick a shorter range to see them all.'
+                  ? 'Not every result fits here. A shorter range shows more dated results; some results without a clear date may be left out.'
                   : 'Only your most recent results fit here.'}
               </p>
             )}
@@ -191,7 +191,9 @@ export function GroundedSummaryContent({
                 day: 'numeric',
                 month: 'short',
                 year: 'numeric',
-              })}
+                timeZone: 'UTC',
+              })}{' '}
+              (UTC)
             </time>
             . This is not a complete medical history.
           </p>

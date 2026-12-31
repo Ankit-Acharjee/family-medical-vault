@@ -7,8 +7,8 @@ const labels: Record<
 > = {
   stored: { text: 'Stored', icon: Archive },
   textSaved: { text: 'Text saved', icon: FileText },
-  needsReview: { text: 'Needs review', icon: CircleAlert },
-  reviewed: { text: 'Reviewed', icon: CircleCheck },
+  needsReview: { text: 'Needs a check', icon: CircleAlert },
+  reviewed: { text: 'Checked', icon: CircleCheck },
 };
 
 export function DocumentStatusBadge({
