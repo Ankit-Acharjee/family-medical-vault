@@ -636,6 +636,34 @@ test('disposable PostgreSQL migration and runtime security lifecycle', async (t)
         'access_events,access_grant_dependencies,access_grants,access_invitations,app_accounts,auth_lifecycle,auth_lifecycle_events,auth_rate_limits,auth_sessions,comparison_sources,document_categories,document_clinical_reviews,document_details,document_diagnosis_reviews,document_events,document_extractions,document_medication_reviews,document_metadata_snapshots,document_object_attempts,document_processing_consents,document_review_backlog,documents,emergency_profile_entries,emergency_profile_events,emergency_publication_events,emergency_publications,managed_profile_creations,manual_measurement_events,manual_measurements,measurement_comparisons,medication_inventory,medication_inventory_events,medication_reconciliation_events,medication_reconciliations,medication_schedule_events,medication_schedules,medication_source_records,persons,processing_provider_policies,profile_activation_events,profile_activations,restore_ledger_events,restore_ledger_policies,restore_ledger_publications,summary_export_events,temporary_link_access_events,temporary_links,token_rejections',
         'Only reviewed application tables may exist',
       );
+      // Every migration rebuilds the document event kind list; none may drop a kind.
+      const migrationsDir = path.join(server, 'prisma/migrations');
+      const declaredKinds = new Set();
+      for (const name of (await readdir(migrationsDir)).sort()) {
+        if (!/^\d{14}_/.test(name)) continue;
+        const sql = await readFile(
+          path.join(migrationsDir, name, 'migration.sql'),
+          'utf8',
+        );
+        for (const [, list] of sql.matchAll(
+          /ADD CONSTRAINT document_events_kind_check\s+CHECK\s*\(\s*kind IN \(([^)]*)\)/g,
+        ))
+          for (const [, kind] of list.matchAll(/'([^']+)'/g))
+            declaredKinds.add(kind);
+      }
+      assert.ok(declaredKinds.has('document.details_updated'));
+      assert.ok(declaredKinds.has('document.review_set_aside'));
+      const finalKinds = (
+        await query(
+          owner,
+          "SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname='document_events_kind_check'",
+        )
+      ).rows[0].def;
+      for (const kind of declaredKinds)
+        assert.ok(
+          finalKinds.includes(`'${kind}'::text`),
+          `document_events_kind_check keeps ${kind}`,
+        );
       const permissions = await query(
         owner,
         "SELECT EXISTS (SELECT 1 FROM pg_namespace n, LATERAL aclexplode(COALESCE(n.nspacl, acldefault('n', n.nspowner))) a WHERE n.nspname = 'fmv' AND a.grantee = 0 AND a.privilege_type IN ('USAGE', 'CREATE')) AS public_access",
