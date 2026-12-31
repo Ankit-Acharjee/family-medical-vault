@@ -414,6 +414,27 @@ test('HTTP confirm-it-is-you: stale step-up returns REAUTH_REQUIRED and keeps th
     );
   }));
 
+test('sessions stored before per-sign-in contexts stay bound to their own sign-in', async () => {
+  const f = strict(fixture());
+  const legacy = async () => {
+    const id = await f.auth.login(email, password);
+    const row = f.store.rows.get(digest(id));
+    const data = f.decode(row);
+    delete data.context;
+    row.payload = seal(data, config.encryptionKey, row.idHash);
+    return id;
+  };
+  const first = await legacy();
+  const second = await legacy();
+  const firstContext = (await f.auth.account(first)).contextId;
+  assert.notEqual(firstContext, (await f.auth.account(second)).contextId);
+  await assert.rejects(
+    f.auth.deactivate(second, firstContext),
+    ForbiddenException,
+  );
+  await f.auth.deactivate(first, firstContext);
+});
+
 test('a new sign-in gets a different screen context than an older one', async () => {
   const f = strict(fixture());
   const first = await f.auth.login(email, password);

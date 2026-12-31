@@ -161,7 +161,8 @@ export function AccountLifecycleControls({
             Deactivate account
           </h2>
           <p className="mt-1 text-sm leading-6 text-muted-foreground">
-            Take a break from the app. Sign in again any time to come back.
+            Take a break from the app. Sign in and choose Reactivate any time to
+            come back.
           </p>
         </div>
         <Dialog open={open} onOpenChange={handleOpenChange}>
