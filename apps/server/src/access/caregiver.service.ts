@@ -386,7 +386,7 @@ export class CaregiverService implements OnModuleDestroy {
     invitation = false,
   ) {
     if (!isUuid(id)) throw new NotFoundException();
-    return this.tx(async (db) => {
+    const result = await this.tx(async (db) => {
       await this.lock(db, p);
       if (invitation) {
         const [r] = await db.$queryRawUnsafe<Row[]>(
@@ -431,6 +431,19 @@ export class CaregiverService implements OnModuleDestroy {
         SELECT pg_catalog.gen_random_uuid(),patient_id,${a.accountId}::uuid,'grant.revoked',id FROM revoked`;
       return {};
     });
+    if (!invitation) await this.captureGrantRevocations(p);
+    return result;
+  }
+  // Best effort after the denial commits; any later revoke for the patient retries the sweep.
+  private async captureGrantRevocations(p: string) {
+    try {
+      await this.tx(
+        (db) =>
+          db.$executeRaw`SELECT fmv.capture_grant_revocations(${p}::uuid)`,
+      );
+    } catch {
+      // Revoked grants remain the durable intent.
+    }
   }
   // Global taxonomy only; never patient data.
   async categories(principal: Principal) {

@@ -1,12 +1,18 @@
 export type AccessActivityEvent = {
   id: string;
-  source: 'document' | 'shared-link';
+  source: 'document' | 'shared-link' | 'summary-export' | 'emergency-qr';
   kind:
     | 'document.viewed'
     | 'document.exported'
     | 'link.opened'
-    | 'original.accessed';
-  actor: 'you' | 'authenticated-account' | 'anonymous-link-holder';
+    | 'original.accessed'
+    | 'summary.exported'
+    | 'emergency.public-viewed';
+  actor:
+    | 'you'
+    | 'authenticated-account'
+    | 'anonymous-link-holder'
+    | 'emergency-qr-viewer';
   recordedAt: string;
   documentId: string | null;
   documentLabel: string | null;
@@ -54,10 +60,18 @@ export function isAccessActivity(v: unknown): v is AccessActivity {
             ) &&
             ['you', 'authenticated-account'].includes(e.actor as string) &&
             e.documentId !== null
-          : e.source === 'shared-link' &&
-            ['link.opened', 'original.accessed'].includes(e.kind as string) &&
-            e.actor === 'anonymous-link-holder' &&
-            (e.kind !== 'original.accessed' || e.documentId !== null)),
+          : e.source === 'shared-link'
+            ? ['link.opened', 'original.accessed'].includes(e.kind as string) &&
+              e.actor === 'anonymous-link-holder' &&
+              (e.kind !== 'original.accessed' || e.documentId !== null)
+            : e.source === 'summary-export'
+              ? e.kind === 'summary.exported' &&
+                ['you', 'authenticated-account'].includes(e.actor as string) &&
+                e.documentId === null
+              : e.source === 'emergency-qr' &&
+                e.kind === 'emergency.public-viewed' &&
+                e.actor === 'emergency-qr-viewer' &&
+                e.documentId === null),
     ) &&
     new Set(v.events.map((e) => `${e.source}:${e.id}`)).size ===
       v.events.length &&
@@ -67,12 +81,39 @@ export function isAccessActivity(v: unknown): v is AccessActivity {
 
 export type SecurityChangeEvent = {
   id: string;
-  source: 'grant' | 'link-created' | 'link-revoked';
-  kind: 'grant.created' | 'grant.revoked' | 'link.created' | 'link.revoked';
+  source:
+    | 'grant'
+    | 'link-created'
+    | 'link-revoked'
+    | 'document-trash'
+    | 'processing-consent'
+    | 'emergency-qr';
+  kind:
+    | 'grant.created'
+    | 'grant.revoked'
+    | 'link.created'
+    | 'link.revoked'
+    | 'document.trashed'
+    | 'document.restored'
+    | 'processing.consent_granted'
+    | 'processing.consent_withdrawn'
+    | 'emergency.published'
+    | 'emergency.revoked';
   actor: 'you' | 'authenticated-account';
   recordedAt: string;
   resourceLabel: string;
 };
+const changeKinds = new Map<unknown, readonly unknown[]>([
+  ['grant', ['grant.created', 'grant.revoked']],
+  ['link-created', ['link.created']],
+  ['link-revoked', ['link.revoked']],
+  ['document-trash', ['document.trashed', 'document.restored']],
+  [
+    'processing-consent',
+    ['processing.consent_granted', 'processing.consent_withdrawn'],
+  ],
+  ['emergency-qr', ['emergency.published', 'emergency.revoked']],
+]);
 export type SecurityChanges = {
   patientId: string;
   events: SecurityChangeEvent[];
@@ -99,11 +140,7 @@ export function isSecurityChanges(v: unknown): v is SecurityChanges {
         typeof e.resourceLabel === 'string' &&
         Array.from(e.resourceLabel).length > 0 &&
         Array.from(e.resourceLabel).length <= 240 &&
-        (e.source === 'grant'
-          ? ['grant.created', 'grant.revoked'].includes(e.kind as string)
-          : e.source === 'link-created'
-            ? e.kind === 'link.created'
-            : e.source === 'link-revoked' && e.kind === 'link.revoked'),
+        changeKinds.get(e.source)?.includes(e.kind) === true,
     ) &&
     new Set(v.events.map((e) => e.source + ':' + e.id)).size ===
       v.events.length &&

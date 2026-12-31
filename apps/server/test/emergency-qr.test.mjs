@@ -142,3 +142,55 @@ test('QR recipient failures disclose no fields, token or infrastructure details'
     assert.equal(/synthetic|contact|infrastructure|qqqqq/.test(text), false);
     assert.equal(JSON.stringify(f.logs).includes('synthetic private'), false);
   }));
+
+const fakeDb = (failCapture) => {
+  const log = [];
+  let tx = 0;
+  const client = {
+    $queryRaw: async (strings) => {
+      const sql = strings.join('?');
+      log.push([tx, sql]);
+      return sql.includes('FROM fmv.emergency_publications')
+        ? [{ revokedAt: null }]
+        : [];
+    },
+    $executeRaw: async (strings) => {
+      const sql = strings.join('?');
+      log.push([tx, sql]);
+      if (failCapture && sql.includes('capture_emergency_qr_revocation'))
+        throw Error('synthetic capture failure');
+      return 1;
+    },
+  };
+  return {
+    log,
+    db: {
+      $transaction: async (work) => {
+        tx++;
+        return work(client);
+      },
+    },
+  };
+};
+test('QR revoke captures restore evidence after the denial commits and swallows capture failure', async () => {
+  for (const failCapture of [false, true]) {
+    const service = new EmergencyQrService(null),
+      fake = fakeDb(failCapture),
+      patient = randomUUID(),
+      id = randomUUID();
+    service.db = fake.db;
+    service.owner = async () => randomUUID();
+    assert.deepEqual(await service.revoke({}, patient, id), {
+      revoked: true,
+      protection: 'pending',
+    });
+    const update = fake.log.find(([, sql]) =>
+        sql.startsWith('UPDATE fmv.emergency_publications'),
+      ),
+      capture = fake.log.find(([, sql]) =>
+        sql.includes('capture_emergency_qr_revocation'),
+      );
+    assert.ok(update && capture);
+    assert.ok(capture[0] > update[0], 'capture runs in a later transaction');
+  }
+});

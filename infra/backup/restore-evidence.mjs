@@ -10,6 +10,7 @@ const kinds = new Set([
   'document.restored',
   'grant.revoked',
   'link.revoked',
+  'emergency.revoked',
 ]);
 const topFields = [
   'format',
@@ -140,6 +141,7 @@ export function planRestoreReconciliation({
       throw fail();
     const documents = new Map(),
       grants = new Map(),
+      emergencyQrs = new Map(),
       links = new Map();
     for (const event of value.events) {
       if (event.occurredAt > now) throw fail();
@@ -147,7 +149,9 @@ export function planRestoreReconciliation({
         ? documents
         : event.kind === 'grant.revoked'
           ? grants
-          : links;
+          : event.kind === 'emergency.revoked'
+            ? emergencyQrs
+            : links;
       const previous = target.get(event.resourceId);
       if (
         previous &&
@@ -175,6 +179,7 @@ export function planRestoreReconciliation({
       documentFences: sorted(documents),
       revokedGrants: sorted(grants),
       revokedLinks: sorted(links),
+      revokedEmergencyQrs: sorted(emergencyQrs),
       automaticReopenAllowed: false,
       automaticLedgerDeletionAllowed: false,
     };

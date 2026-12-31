@@ -1,7 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { isAccessActivity, isSecurityChanges } from '@fmv/contracts';
 import type { AccessActivity, SecurityChanges } from '@fmv/contracts';
-import { Eye, Download, Link, ShieldCheck } from 'lucide-react';
+import {
+  Download,
+  Eye,
+  FileText,
+  Link,
+  QrCode,
+  RotateCcw,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import {
   Dialog,
@@ -11,24 +21,42 @@ import {
   DialogDescription,
 } from '../../components/ui/dialog';
 import { ManualApiError, manualJson } from '../manual-readings/api';
-const labels = {
-  'document.viewed': 'Document information viewed',
-  'document.exported': 'Original accessed for export',
-  'link.opened': 'Shared selection opened',
-  'original.accessed': 'Shared original accessed',
-  'grant.created': 'Access grant created',
-  'grant.revoked': 'Access grant revoked',
-  'link.created': 'Sharing link created',
-  'link.revoked': 'Sharing link revoked',
+import { formatWhen } from '../../lib/format-when';
+type Kind =
+  | AccessActivity['events'][number]['kind']
+  | SecurityChanges['events'][number]['kind'];
+const labels: Record<Kind, [string, LucideIcon]> = {
+  'document.viewed': ['Looked at a document', Eye],
+  'document.exported': ['Downloaded a copy', Download],
+  'link.opened': ['Opened your shared link', Link],
+  'original.accessed': ['Downloaded from your shared link', Download],
+  'summary.exported': ['Downloaded a health summary', FileText],
+  'emergency.public-viewed': ['Opened your emergency card', QrCode],
+  'grant.created': ['Gave someone access', ShieldCheck],
+  'grant.revoked': ["Stopped someone's access", ShieldCheck],
+  'link.created': ['Created a sharing link', Link],
+  'link.revoked': ['Turned off a sharing link', Link],
+  'document.trashed': ['Moved to Trash', Trash2],
+  'document.restored': ['Restored from Trash', RotateCcw],
+  'processing.consent_granted': ['Allowed automatic reading', ShieldCheck],
+  'processing.consent_withdrawn': ['Stopped automatic reading', ShieldCheck],
+  'emergency.published': ['Turned on emergency QR', QrCode],
+  'emergency.revoked': ['Turned off emergency QR', QrCode],
 };
 const actors = {
   you: 'You',
-  'authenticated-account': 'Authenticated account',
-  'anonymous-link-holder': 'Anonymous link holder',
+  'authenticated-account': 'Someone you shared with',
+  'anonymous-link-holder': 'Someone with your link',
+  'emergency-qr-viewer': 'Someone who scanned your QR',
+};
+const fallback = {
+  document: 'A document',
+  'shared-link': 'Documents you shared',
+  'summary-export': 'Health summary',
+  'emergency-qr': 'Emergency card',
 };
 export function AccessActivityDialog({
   patientId,
-  patientName,
   security = false,
   enabled,
   onClose,
@@ -37,7 +65,6 @@ export function AccessActivityDialog({
   security?: boolean;
   enabled: boolean;
   patientId: string;
-  patientName: string;
   onClose: () => void;
   onRestoreFocus: () => void;
 }) {
@@ -138,37 +165,29 @@ export function AccessActivityDialog({
         <DialogHeader>
           <DialogTitle>
             {security
-              ? 'Grant and sharing activity'
-              : 'Document access history'}
+              ? 'Changes to sharing and access'
+              : 'Who has seen your records'}
           </DialogTitle>
           <DialogDescription>
-            Patient: {patientName}.{' '}
             {security
-              ? 'Access grants and sharing-link changes, separate from ordinary document access.'
-              : 'Ordinary access events from the last 90 days.'}{' '}
-            Owner access only.
+              ? 'When access was given or stopped, links shared, or files moved to Trash.'
+              : 'Views and downloads from the last 3 months.'}
           </DialogDescription>
         </DialogHeader>
-        <p className="flex items-start gap-2 text-sm text-muted-foreground">
-          <ShieldCheck size={18} className="shrink-0" aria-hidden="true" />
-          {security
-            ? 'These are recorded grant and sharing changes. This list does not include every account or clinical event.'
-            : 'Activity records access, not proof that a downloaded copy was saved. Critical security history is separate.'}
-        </p>
         {!enabled || state.phase === 'loading' ? (
-          <p role="status">Checking activity access…</p>
+          <p role="status">Loading your activity…</p>
         ) : state.phase === 'denied' ? (
-          <p role="alert">Activity is unavailable for your current access.</p>
+          <p role="alert">You don't have access to this activity.</p>
         ) : state.phase === 'failed' ? (
           <div className="space-y-3">
-            <p role="alert">Access history could not be loaded.</p>
+            <p role="alert">Couldn't load your activity.</p>
             <Button variant="outline" onClick={() => setAttempt((n) => n + 1)}>
-              Try history again
+              Try again
             </Button>
           </div>
         ) : (
           value && (
-            <section aria-label="Access events" className="space-y-4">
+            <section aria-label="Activity" className="space-y-4">
               <h3
                 ref={heading}
                 tabIndex={-1}
@@ -178,24 +197,12 @@ export function AccessActivityDialog({
               </h3>
               {value.events.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
-                  {cursor
-                    ? security
-                      ? 'No earlier grant or sharing changes are recorded.'
-                      : 'No earlier events remain in the retention window.'
-                    : security
-                      ? 'No grant or sharing changes are recorded.'
-                      : 'No ordinary document access is recorded in the last 90 days.'}
+                  {cursor ? 'Nothing earlier.' : 'Nothing here yet.'}
                 </p>
               ) : (
                 <ol className="divide-y divide-border">
                   {value.events.map((event) => {
-                    const Icon = event.kind.startsWith('grant.')
-                      ? ShieldCheck
-                      : event.kind === 'document.viewed'
-                        ? Eye
-                        : event.kind === 'document.exported'
-                          ? Download
-                          : Link;
+                    const [label, Icon] = labels[event.kind];
                     return (
                       <li
                         key={event.source + event.id}
@@ -207,24 +214,17 @@ export function AccessActivityDialog({
                           aria-hidden="true"
                         />
                         <div className="min-w-0 space-y-1">
-                          <p className="text-sm font-medium">
-                            {labels[event.kind]}
-                          </p>
-                          <p className="text-sm text-muted-foreground">
-                            {actors[event.actor]} ·{' '}
-                            {security ? 'Change recorded' : 'Access recorded'}
-                          </p>
-                          <time
-                            dateTime={event.recordedAt}
-                            className="block text-xs text-muted-foreground"
-                          >
-                            {new Date(event.recordedAt).toLocaleString()}
-                          </time>
-                          <p className="break-words text-xs text-muted-foreground">
+                          <p className="text-sm font-medium">{label}</p>
+                          <p className="break-words text-sm text-muted-foreground">
                             {'resourceLabel' in event
                               ? event.resourceLabel
-                              : (event.documentLabel ??
-                                'Selected shared documents')}
+                              : (event.documentLabel ?? fallback[event.source])}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {actors[event.actor]} ·{' '}
+                            <time dateTime={event.recordedAt}>
+                              {formatWhen(event.recordedAt)}
+                            </time>
                           </p>
                         </div>
                       </li>
@@ -241,7 +241,7 @@ export function AccessActivityDialog({
                       focusResult.current = true;
                     }}
                   >
-                    Back to recent activity
+                    Back to recent
                   </Button>
                 )}
                 {value.nextCursor && (
@@ -252,7 +252,7 @@ export function AccessActivityDialog({
                       focusResult.current = true;
                     }}
                   >
-                    Earlier activity
+                    Show earlier
                   </Button>
                 )}
                 <Button
@@ -262,7 +262,7 @@ export function AccessActivityDialog({
                     setAttempt((n) => n + 1);
                   }}
                 >
-                  Refresh history
+                  Refresh
                 </Button>
               </div>
             </section>

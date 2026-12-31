@@ -528,7 +528,7 @@ export function EmergencyQrDialog({
       setUncertainCreate(false);
       issued.current = null;
       setNotice(
-        'Local access to this link is revoked. Additional protection is pending. Copies already viewed cannot be recalled.',
+        'Turned off. The QR code no longer works. Anyone who already saw the card may still have the details.',
       );
       const refresh = newController();
       void loadPublications(refresh)

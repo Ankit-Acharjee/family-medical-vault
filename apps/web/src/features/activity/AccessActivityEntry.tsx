@@ -9,22 +9,15 @@ export function AccessActivityEntry() {
   if (!loading && previous !== selectedPatient) setPrevious(selectedPatient);
   const patient = loading ? previous : selectedPatient;
   return patient?.relationship === 'self' ? (
-    <Entry
-      enabled={!loading}
-      key={patient.id}
-      patientId={patient.id}
-      patientName={patient.displayName}
-    />
+    <Entry enabled={!loading} key={patient.id} patientId={patient.id} />
   ) : null;
 }
 function Entry({
   patientId,
-  patientName,
   enabled,
 }: {
   enabled: boolean;
   patientId: string;
-  patientName: string;
 }) {
   const [open, setOpen] = useState<'ordinary' | 'security' | null>(null),
     trigger = useRef<HTMLButtonElement>(null);
@@ -39,7 +32,7 @@ function Entry({
         }}
       >
         <History size={18} aria-hidden="true" />
-        Document access history
+        Who has seen your records
       </Button>
       <Button
         variant="outline"
@@ -50,7 +43,7 @@ function Entry({
         }}
       >
         <History size={18} aria-hidden="true" />
-        Grant and sharing activity
+        Changes to sharing and access
       </Button>
       {open && (
         <AccessActivityDialog
@@ -58,7 +51,6 @@ function Entry({
           key={open}
           enabled={enabled}
           patientId={patientId}
-          patientName={patientName}
           onClose={() => setOpen(null)}
           onRestoreFocus={() => {
             if (trigger.current?.isConnected) trigger.current.focus();

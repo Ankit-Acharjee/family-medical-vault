@@ -206,8 +206,9 @@ test('owner previews only selected fields, explicitly publishes local QR, revoke
   await expect(d.getByText(fields.note, { exact: true })).toHaveCount(0);
   await d.getByRole('button', { name: 'Revoke link', exact: true }).click();
   await expect(
-    d.getByText(/Local access to this link is revoked/),
+    d.getByText(/Turned off\. The QR code no longer works\./),
   ).toBeVisible();
+  await expect(d.getByText(/pending/i)).toHaveCount(0);
   await expect(d.getByRole('img', { name: /QR/ })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(

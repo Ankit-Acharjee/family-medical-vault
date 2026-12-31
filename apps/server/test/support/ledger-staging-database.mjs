@@ -35,7 +35,7 @@ export async function verifyLedgerStaging({ owner, runtime }) {
       );
       const events = (
         await owner.query(
-          `SELECT e.id,e.patient_id,e.resource_id,e.kind,e.occurred_at
+          `SELECT e.id,e.patient_id,e.resource_id,e.kind,e.lifecycle,e.occurred_at
            FROM fmv.restore_ledger_events e
            WHERE NOT EXISTS(SELECT 1 FROM fmv.restore_ledger_publications p WHERE p.event_id=e.id)
            ORDER BY e.id LIMIT 2`,
@@ -387,7 +387,7 @@ export async function verifyLedgerStaging({ owner, runtime }) {
           patientId: event.patient_id,
           resourceId: event.resource_id,
           kind: event.kind,
-          lifecycle: null,
+          lifecycle: event.lifecycle,
           occurredAt: event.occurred_at.getTime(),
         };
         assert.deepEqual(
@@ -827,7 +827,7 @@ export async function verifyLedgerStaging({ owner, runtime }) {
           assert.ok(retainedPartial.ciphertext.equals(cipherA));
         }
         let exhausted = false;
-        for (let batch = 0; batch < 10; batch++) {
+        for (let batch = 0; batch < 100; batch++) {
           const result = await prepareLedgerEvents(a, initialPlan, {
             apply: true,
             encrypt: async (_payload, recipient) => {

@@ -58,3 +58,7 @@ Deletion and access revocation must deny local access immediately, but may be re
 ## Approved development ledger encryption recipient — 23 November 2026
 
 Reuse the existing verified development age public recipient for ledger encryption. Its private recovery identity remains in the user-controlled Bitwarden and paper recovery copies, outside the app and staging process. This does not approve a new signing identity, operator login, hosted role grant, policy activation, object publication or restore reopening.
+
+## Local restore evidence capture — 31 December 2026
+
+The local restore ledger (`fmv.restore_ledger_events`) now records five kinds: `link.revoked`, `grant.revoked`, `emergency.revoked`, `document.trashed` and `document.restored`. Trash and restore are captured by a database trigger in the same transaction as the change and carry `documents.trash_lifecycle`, which rises by exactly one per transition; if capture fails, the Trash change fails. Link, grant and emergency QR revocations commit first and are captured best effort afterwards; the revoked row remains the durable intent and the next revoke retries capture. The restore planner returns emergency QR revocations separately (`revokedEmergencyQrs`). Existing Trash state and earlier revocations were backfilled once; past trash/restore cycles before this change are not reconstructed. This is still local shadow capture, not independent confirmation, and it activates no hosted ledger, publisher or restore reopening.

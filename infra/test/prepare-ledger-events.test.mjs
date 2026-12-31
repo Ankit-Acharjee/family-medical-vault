@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { URL } from 'node:url';
+import { Buffer } from 'node:buffer';
 import {
   developmentLedgerStagingUrl,
   prepareLedgerEvents,
@@ -146,4 +147,91 @@ test('invalid apply flags and missing encryption callbacks fail before database 
       failure,
     );
   assert.deepEqual(queries, []);
+});
+
+const ledgerClient = (events) => {
+  const p = plan();
+  return {
+    query: async (sql) => {
+      if (sql.startsWith('SELECT current_user'))
+        return { rows: [{ name: 'fmv_ledger_stager' }] };
+      if (sql.includes('FROM fmv.restore_ledger_policies'))
+        return {
+          rows: [
+            {
+              id: p.policyId,
+              ledger_id: p.ledgerId,
+              environment: p.environment,
+              recipient: p.recipient,
+              recipient_sha256: p.recipientSha256,
+              enabled: true,
+            },
+          ],
+        };
+      if (sql.includes('FROM fmv.restore_ledger_events'))
+        return {
+          rows: events.map((e) => ({
+            ...e,
+            payload: Buffer.from(
+              JSON.stringify({
+                format: 'fmv-restore-event-v1',
+                environment: p.environment,
+                ledgerId: p.ledgerId,
+                recipientSha256: p.recipientSha256,
+                event: {
+                  eventId: e.id,
+                  patientId: e.patient_id,
+                  resourceId: e.resource_id,
+                  kind: e.kind,
+                  lifecycle: e.lifecycle,
+                  occurredAt: e.occurred_at.getTime(),
+                },
+              }),
+            ),
+          })),
+        };
+      return { rows: [] };
+    },
+  };
+};
+const ledgerEvent = (kind, lifecycle, n) => ({
+  id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
+  patient_id: '00000000-0000-4000-8000-0000000000aa',
+  resource_id: `00000000-0000-4000-8000-${String(100 + n).padStart(12, '0')}`,
+  kind,
+  lifecycle,
+  occurred_at: new Date('2026-12-31T00:00:00.000Z'),
+});
+
+test('every restore evidence kind is prepared with its lifecycle encoding', async () => {
+  const events = [
+    ledgerEvent('link.revoked', null, 1),
+    ledgerEvent('grant.revoked', null, 2),
+    ledgerEvent('emergency.revoked', null, 3),
+    ledgerEvent('document.trashed', 1, 4),
+    ledgerEvent('document.restored', 2, 5),
+  ];
+  const result = await prepareLedgerEvents(ledgerClient(events), plan());
+  assert.equal(result.candidateEvents, 5);
+  assert.equal(result.stagedEvents, 0);
+});
+
+test('a bad lifecycle or unknown kind fails preparation', async () => {
+  for (const [kind, lifecycle] of [
+    ['document.trashed', null],
+    ['document.trashed', 0],
+    ['document.restored', 1.5],
+    ['document.restored', '2'],
+    ['grant.revoked', 1],
+    ['emergency.revoked', 0],
+    ['link.revoked', 1],
+    ['document.viewed', 1],
+  ])
+    await assert.rejects(
+      prepareLedgerEvents(
+        ledgerClient([ledgerEvent(kind, lifecycle, 9)]),
+        plan(),
+      ),
+      failure,
+    );
 });

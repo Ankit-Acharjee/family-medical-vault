@@ -23,10 +23,24 @@ import {
   transactionActor,
 } from '../access/transaction-access.store.js';
 type Cursor = { patientId: string; at: string; source: string; id: string };
+export const accessSources = [
+  'document',
+  'shared-link',
+  'summary-export',
+  'emergency-qr',
+] as const;
+export const changeSources = [
+  'grant',
+  'link-created',
+  'link-revoked',
+  'document-trash',
+  'processing-consent',
+  'emergency-qr',
+] as const;
 export function decodeActivityCursor(
   value: unknown,
   patientId: string,
-  sources: readonly string[] = ['document', 'shared-link'],
+  sources: readonly string[] = accessSources,
 ): Cursor | null {
   if (value === undefined) return null;
   if (!isActivityCursor(value)) throw new BadRequestException();
@@ -89,7 +103,7 @@ export class AccessActivityService implements OnModuleDestroy {
           const actor = await this.owner(db, principal, p);
           // No resource contents or provider identities are read. Patient-scoped opaque
           // document references identify affected resources without disclosing titles.
-          // Each branch is capped before the merge; no more than42 candidates escape it.
+          // Each branch is capped before the merge; no more than 84 candidates escape it.
           const rows = await db.$queryRaw<
             (Omit<AccessActivityEvent, 'recordedAt'> & { recordedAt: Date })[]
           >`
@@ -111,6 +125,23 @@ export class AccessActivityService implements OnModuleDestroy {
                AND (e.document_id IS NULL OR EXISTS(SELECT 1 FROM fmv.documents d WHERE d.id=e.document_id AND d.patient_id=${p}::uuid))
                AND e.recorded_at>=b.now-'90 days'::interval AND e.recorded_at<=b.now AND e.retention_until>b.now
                AND (${before?.at ?? null}::timestamptz IS NULL OR (e.recorded_at,'shared-link'::text,e.id)<(${before?.at ?? null}::timestamptz,${before?.source ?? ''}::text,${before?.id ?? null}::uuid))
+             ORDER BY e.recorded_at DESC,e.id DESC LIMIT 21)
+            UNION ALL
+            (SELECT e.id,'summary-export'::text AS source,'summary.exported'::text AS kind,
+              CASE WHEN e.actor_account_id=${actor}::uuid THEN 'you' ELSE 'authenticated-account' END AS actor,
+              e.recorded_at AS "recordedAt",NULL::uuid AS "documentId",NULL::text AS "documentLabel"
+             FROM fmv.summary_export_events e CROSS JOIN boundary b
+             WHERE e.patient_id=${p}::uuid
+               AND e.recorded_at>=b.now-'90 days'::interval AND e.recorded_at<=b.now AND e.retention_until>b.now
+               AND (${before?.at ?? null}::timestamptz IS NULL OR (e.recorded_at,'summary-export'::text,e.id)<(${before?.at ?? null}::timestamptz,${before?.source ?? ''}::text,${before?.id ?? null}::uuid))
+             ORDER BY e.recorded_at DESC,e.id DESC LIMIT 21)
+            UNION ALL
+            (SELECT e.id,'emergency-qr'::text AS source,e.kind,'emergency-qr-viewer'::text AS actor,
+              e.recorded_at AS "recordedAt",NULL::uuid AS "documentId",NULL::text AS "documentLabel"
+             FROM fmv.emergency_publication_events e JOIN fmv.emergency_publications l ON l.id=e.publication_id CROSS JOIN boundary b
+             WHERE l.patient_id=${p}::uuid AND e.kind='emergency.public-viewed'
+               AND e.recorded_at>=b.now-'90 days'::interval AND e.recorded_at<=b.now AND e.retention_until>b.now
+               AND (${before?.at ?? null}::timestamptz IS NULL OR (e.recorded_at,'emergency-qr'::text,e.id)<(${before?.at ?? null}::timestamptz,${before?.source ?? ''}::text,${before?.id ?? null}::uuid))
              ORDER BY e.recorded_at DESC,e.id DESC LIMIT 21)
           ) SELECT * FROM events ORDER BY "recordedAt" DESC,source DESC,id DESC LIMIT 21`;
           const events = rows
@@ -153,11 +184,7 @@ export class AccessActivityService implements OnModuleDestroy {
   ) {
     if (!isUuid(patientId)) throw new NotFoundException();
     const p = patientId.toLowerCase(),
-      before = decodeActivityCursor(cursor, p, [
-        'grant',
-        'link-created',
-        'link-revoked',
-      ]);
+      before = decodeActivityCursor(cursor, p, changeSources);
     if (!this.db) throw new ServiceUnavailableException();
     try {
       return await this.db.$transaction(
@@ -165,8 +192,8 @@ export class AccessActivityService implements OnModuleDestroy {
           await db.$executeRaw`SET LOCAL statement_timeout='8s'`;
           await lockAccessPatient(db, p);
           const actor = await this.owner(db, principal, p);
-          // Critical changes stay outside the ordinary-access purge and90-day window.
-          // Grant/link identity is resolved within the current owned patient only.
+          // Critical changes stay outside the ordinary-access purge and 90-day window.
+          // Every resource is resolved within the current owned patient only.
           const rows = await db.$queryRaw<
             (Omit<SecurityChangeEvent, 'recordedAt'> & { recordedAt: Date })[]
           >`
@@ -193,6 +220,32 @@ export class AccessActivityService implements OnModuleDestroy {
         FROM fmv.temporary_links WHERE patient_id=${p}::uuid AND revoked_at IS NOT NULL AND revoker_account_id IS NOT NULL AND revoked_at<=statement_timestamp()
           AND (${before?.at ?? null}::timestamptz IS NULL OR (revoked_at,'link-revoked'::text,id)<(${before?.at ?? null}::timestamptz,${before?.source ?? ''}::text,${before?.id ?? null}::uuid))
         ORDER BY revoked_at DESC,id DESC LIMIT 21)
+        UNION ALL
+        (SELECT e.id,'document-trash'::text AS source,e.kind,
+          CASE WHEN e.actor_account_id=${actor}::uuid THEN 'you' ELSE 'authenticated-account' END AS actor,
+          e.occurred_at AS "recordedAt",
+          COALESCE((SELECT NULLIF(left(COALESCE(d.display_title,d.title),240),'') FROM fmv.documents d WHERE d.id=e.document_id AND d.patient_id=${p}::uuid),'A document') AS "resourceLabel"
+        FROM fmv.document_events e
+        WHERE e.patient_id=${p}::uuid AND e.kind IN ('document.trashed','document.restored') AND e.occurred_at<=statement_timestamp()
+          AND (${before?.at ?? null}::timestamptz IS NULL OR (e.occurred_at,'document-trash'::text,e.id)<(${before?.at ?? null}::timestamptz,${before?.source ?? ''}::text,${before?.id ?? null}::uuid))
+        ORDER BY e.occurred_at DESC,e.id DESC LIMIT 21)
+        UNION ALL
+        (SELECT e.id,'processing-consent'::text AS source,e.kind,
+          CASE WHEN e.actor_account_id=${actor}::uuid THEN 'you' ELSE 'authenticated-account' END AS actor,
+          e.occurred_at AS "recordedAt",
+          COALESCE((SELECT NULLIF(left(COALESCE(d.display_title,d.title),240),'') FROM fmv.documents d WHERE d.id=e.document_id AND d.patient_id=${p}::uuid),'A document') AS "resourceLabel"
+        FROM fmv.document_events e
+        WHERE e.patient_id=${p}::uuid AND e.kind IN ('processing.consent_granted','processing.consent_withdrawn') AND e.occurred_at<=statement_timestamp()
+          AND (${before?.at ?? null}::timestamptz IS NULL OR (e.occurred_at,'processing-consent'::text,e.id)<(${before?.at ?? null}::timestamptz,${before?.source ?? ''}::text,${before?.id ?? null}::uuid))
+        ORDER BY e.occurred_at DESC,e.id DESC LIMIT 21)
+        UNION ALL
+        (SELECT e.id,'emergency-qr'::text AS source,e.kind,
+          CASE WHEN e.actor_account_id=${actor}::uuid THEN 'you' ELSE 'authenticated-account' END AS actor,
+          e.recorded_at AS "recordedAt",'Emergency QR card'::text AS "resourceLabel"
+        FROM fmv.emergency_publication_events e JOIN fmv.emergency_publications l ON l.id=e.publication_id
+        WHERE l.patient_id=${p}::uuid AND e.kind IN ('emergency.published','emergency.revoked') AND e.recorded_at<=statement_timestamp()
+          AND (${before?.at ?? null}::timestamptz IS NULL OR (e.recorded_at,'emergency-qr'::text,e.id)<(${before?.at ?? null}::timestamptz,${before?.source ?? ''}::text,${before?.id ?? null}::uuid))
+        ORDER BY e.recorded_at DESC,e.id DESC LIMIT 21)
       ) SELECT * FROM events ORDER BY "recordedAt" DESC,source DESC,id DESC LIMIT 21`;
           const events = rows
               .slice(0, 20)

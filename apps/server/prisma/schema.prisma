@@ -232,6 +232,7 @@ model Document {
   displayTitle        String?                   @map("display_title")
   deletedAt           DateTime?                 @map("deleted_at") @db.Timestamptz(3)
   extractionLifecycle Int                       @default(0) @map("extraction_lifecycle")
+  trashLifecycle      Int                       @default(0) @map("trash_lifecycle")
   mimeType            String                    @map("mime_type")
   bytes               Int
   sha256              String
@@ -802,9 +803,10 @@ model RestoreLedgerEvent {
  patientId String @map("patient_id") @db.Uuid
  resourceId String @map("resource_id") @db.Uuid
  kind String
+ lifecycle Int?
  occurredAt DateTime @map("occurred_at") @db.Timestamptz(3)
  recordedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("recorded_at") @db.Timestamptz(3)
- @@unique([kind,resourceId],map:"restore_ledger_event_source")
+ // Partial unique indexes restore_ledger_event_source / restore_ledger_event_lifecycle live in SQL.
  @@index([recordedAt,id],map:"restore_ledger_events_recorded")
  @@map("restore_ledger_events")
  @@schema("fmv")

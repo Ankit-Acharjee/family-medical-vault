@@ -5,6 +5,7 @@ import { verifyAccountLifecycle } from './support/account-lifecycle.mjs';
 import { verifyCaregiverDescendants } from '../support/caregiver-descendants-database.mjs';
 import { verifyLedgerStaging } from '../support/ledger-staging-database.mjs';
 import { verifyAccessActivity } from '../support/access-activity-database.mjs';
+import { verifyRestoreLedgerCapture } from '../support/restore-ledger-capture-database.mjs';
 import { verifySharedPools } from '../support/shared-pool-database.mjs';
 import { measureRequestCost } from '../support/request-cost-database.mjs';
 import { verifyProfileActivation } from '../support/profile-activation-database.mjs';
@@ -478,7 +479,7 @@ test('disposable PostgreSQL migration and runtime security lifecycle', async (t)
             .map((row) => row.migration_name)
             .sort()
             .join(','),
-          '20261105000100_foundation,20261105000300_auth_sessions,20261105000400_person_identity,20261110000100_patient_permissions,20261110000200_document_intake,20261110000300_caregiver_approvals,20261111000100_object_generations,20261111000200_patient_object_layout,20261112000100_document_display_titles,20261112000200_document_trash,20261113000100_saved_extractions,20261113000200_extraction_search,20261114000100_saved_metadata,20261114000200_clinical_review,20261115000100_clinical_withdrawal,20261115000200_diagnosis_statements,20261115000300_medication_source_fields,20261115000400_processing_consent,20261116000100_pdf_pages_ocr,20261116000200_measurement_comparability,20261117000100_manual_readings,20261117000200_medication_reconciliation,20261117000300_medication_source_identity,20261117000400_medication_inventory,20261117000500_medication_schedules,20261118000100_summary_exports,20261118000200_temporary_links,20261118000300_private_emergency,20261118000400_managed_profiles,20261119000100_profile_activation,20261119000200_access_activity_index,20261119000300_security_activity_indexes,20261122000100_link_revocation_outbox,20261123000100_ledger_ciphertext_staging,20261130000100_account_lifecycle,20261201000100_emergency_qr,20261231000100_caregiver_grants_until_revoked,20261231000200_token_rejections,20261231000300_document_details,20261231000400_review_backlog',
+          '20261105000100_foundation,20261105000300_auth_sessions,20261105000400_person_identity,20261110000100_patient_permissions,20261110000200_document_intake,20261110000300_caregiver_approvals,20261111000100_object_generations,20261111000200_patient_object_layout,20261112000100_document_display_titles,20261112000200_document_trash,20261113000100_saved_extractions,20261113000200_extraction_search,20261114000100_saved_metadata,20261114000200_clinical_review,20261115000100_clinical_withdrawal,20261115000200_diagnosis_statements,20261115000300_medication_source_fields,20261115000400_processing_consent,20261116000100_pdf_pages_ocr,20261116000200_measurement_comparability,20261117000100_manual_readings,20261117000200_medication_reconciliation,20261117000300_medication_source_identity,20261117000400_medication_inventory,20261117000500_medication_schedules,20261118000100_summary_exports,20261118000200_temporary_links,20261118000300_private_emergency,20261118000400_managed_profiles,20261119000100_profile_activation,20261119000200_access_activity_index,20261119000300_security_activity_indexes,20261122000100_link_revocation_outbox,20261123000100_ledger_ciphertext_staging,20261130000100_account_lifecycle,20261201000100_emergency_qr,20261231000100_caregiver_grants_until_revoked,20261231000200_token_rejections,20261231000300_document_details,20261231000400_review_backlog,20261231000500_restore_evidence_capture',
         );
         assert.ok(result.rows.every((row) => row.finished && row.active));
       }
@@ -4212,6 +4213,16 @@ test('disposable PostgreSQL migration and runtime security lifecycle', async (t)
         preview: 35,
         refreshes: [0, 0, 0],
       }),
+    );
+
+    await stage(
+      'restore evidence captures Trash transitions, grant and QR revocations with retryable capture',
+      async () =>
+        verifyRestoreLedgerCapture({
+          owner,
+          runtime: await connect(runtimeUrl),
+          runtimeUrl,
+        }),
     );
 
     await stage(

@@ -72,6 +72,43 @@ test('complete evidence produces deterministic idempotent fences without automat
     false,
   );
 });
+test('emergency QR revocations get their own bucket, never filed as links', () => {
+  const result = planRestoreReconciliation(
+    input(
+      batch([
+        event(1, 'emergency.revoked', 40),
+        event(2, 'link.revoked', 30),
+        event(3, 'emergency.revoked', 41),
+      ]),
+    ),
+  );
+  assert.deepEqual(
+    result.revokedEmergencyQrs.map((e) => [e.resourceId, e.kind]),
+    [
+      [id(40), 'emergency.revoked'],
+      [id(41), 'emergency.revoked'],
+    ],
+  );
+  assert.deepEqual(
+    result.revokedLinks.map((e) => e.resourceId),
+    [id(30)],
+  );
+  assert.equal(result.automaticReopenAllowed, false);
+  reject(() =>
+    encodeRestoreEvidence(batch([event(1, 'emergency.revoked', 40, 1)])),
+  );
+  reject(() =>
+    planRestoreReconciliation(
+      input(
+        batch([
+          event(1, 'document.trashed', 20, 1),
+          event(2, 'document.restored', 20, 2),
+          event(3, 'document.trashed', 20, 4),
+        ]),
+      ),
+    ),
+  );
+});
 test('rejects missing tail, reordered/duplicate records and unsupported/private fields', () => {
   for (const value of [
     { ...batch([event(1)]), throughSequence: 2 },

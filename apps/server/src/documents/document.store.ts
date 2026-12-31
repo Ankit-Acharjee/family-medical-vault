@@ -571,6 +571,7 @@ export class PrismaDocumentStore
           await authorize();
           return 'unchanged';
         }
+        // A database trigger records restore evidence for each transition in this transaction.
         if (action === 'trash') {
           await db.$executeRaw`UPDATE fmv.documents SET deleted_at=clock_timestamp() WHERE patient_id=${patientId}::uuid AND id=${documentId}::uuid`;
         } else {

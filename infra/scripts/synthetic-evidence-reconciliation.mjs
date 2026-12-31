@@ -80,7 +80,7 @@ export async function verifySyntheticEvidenceReconciliation({
     ]);
     const lifecycle = (
       await source.query(
-        'SELECT extraction_lifecycle AS version FROM fmv.documents WHERE id=$1',
+        'SELECT trash_lifecycle AS version FROM fmv.documents WHERE id=$1',
         [fixture.documentId],
       )
     ).rows[0].version;
@@ -200,7 +200,7 @@ export async function verifySyntheticEvidenceReconciliation({
           assert.equal(
             (
               await restored.query(
-                'SELECT extraction_lifecycle AS version FROM fmv.documents WHERE id=$1',
+                'SELECT trash_lifecycle AS version FROM fmv.documents WHERE id=$1',
                 [fence.resourceId],
               )
             ).rows[0].version,

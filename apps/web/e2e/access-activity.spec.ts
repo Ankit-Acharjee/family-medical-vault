@@ -2,6 +2,67 @@ import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 const patient = '11111111-1111-4111-8111-111111111111',
   doc = '22222222-2222-4222-8222-222222222222';
+const at = (daysAgo: number) =>
+  new Date(Date.now() - daysAgo * 86400000).toISOString();
+const eventId = (n: number) =>
+  `66666666-6666-4666-8666-${String(n).padStart(12, '0')}`;
+const allAccess = () =>
+  [
+    ['document', 'document.viewed', 'you', doc, 'SYNTHETIC scan.pdf'],
+    [
+      'document',
+      'document.exported',
+      'authenticated-account',
+      doc,
+      'SYNTHETIC scan.pdf',
+    ],
+    ['shared-link', 'link.opened', 'anonymous-link-holder', null, null],
+    [
+      'shared-link',
+      'original.accessed',
+      'anonymous-link-holder',
+      doc,
+      'SYNTHETIC scan.pdf',
+    ],
+    ['summary-export', 'summary.exported', 'you', null, null],
+    [
+      'emergency-qr',
+      'emergency.public-viewed',
+      'emergency-qr-viewer',
+      null,
+      null,
+    ],
+  ].map(([source, kind, actor, documentId, documentLabel], i) => ({
+    id: eventId(i),
+    source,
+    kind,
+    actor,
+    recordedAt: at(i < 2 ? 0 : i < 4 ? 1 : 20),
+    documentId,
+    documentLabel,
+  }));
+const allChanges = () =>
+  [
+    ['grant', 'grant.created'],
+    ['grant', 'grant.revoked'],
+    ['link-created', 'link.created'],
+    ['link-revoked', 'link.revoked'],
+    ['document-trash', 'document.trashed'],
+    ['document-trash', 'document.restored'],
+    ['processing-consent', 'processing.consent_granted'],
+    ['processing-consent', 'processing.consent_withdrawn'],
+    ['emergency-qr', 'emergency.published'],
+    ['emergency-qr', 'emergency.revoked'],
+  ].map(([source, kind], i) => ({
+    id: eventId(100 + i),
+    source,
+    kind,
+    actor: i % 2 ? 'you' : 'authenticated-account',
+    recordedAt: at(i),
+    resourceLabel: kind.startsWith('emergency')
+      ? 'Emergency QR card'
+      : 'SYNTHETIC scan.pdf',
+  }));
 async function setup(page: Page, owner = true) {
   let mode = 'ok',
     calls = 0;
@@ -44,6 +105,12 @@ async function setup(page: Page, owner = true) {
         return json({ patientId: patient, events: [], nextCursor: null });
       if (mode === 'mismatch')
         return json({ patientId: doc, events: [], nextCursor: null });
+      if (mode === 'all')
+        return json({
+          patientId: patient,
+          events: allChanges(),
+          nextCursor: null,
+        });
       if (url.searchParams.has('cursor'))
         return json({
           patientId: patient,
@@ -81,6 +148,12 @@ async function setup(page: Page, owner = true) {
         return json({ patientId: patient, events: [], nextCursor: null });
       if (mode === 'mismatch')
         return json({ patientId: doc, events: [], nextCursor: null });
+      if (mode === 'all')
+        return json({
+          patientId: patient,
+          events: allAccess(),
+          nextCursor: null,
+        });
       if (url.searchParams.has('cursor'))
         return json({
           patientId: patient,
@@ -130,7 +203,7 @@ async function setup(page: Page, owner = true) {
 const dialog = (p: Page) => p.getByRole('dialog');
 async function open(page: Page) {
   await page
-    .getByRole('button', { name: 'Document access history', exact: true })
+    .getByRole('button', { name: 'Who has seen your records', exact: true })
     .click();
   await expect(
     dialog(page).getByRole('heading', { name: 'Recent activity', exact: true }),
@@ -142,12 +215,10 @@ test('owner activity has accurate verbs, pagination, focus, both themes and acce
   const f = await setup(page);
   await open(page);
   await expect(
-    dialog(page).getByText('Original accessed for export', { exact: true }),
+    dialog(page).getByText('Downloaded a copy', { exact: true }),
   ).toHaveCount(10);
   await expect(
-    dialog(page).getByText('Authenticated account · Access recorded', {
-      exact: true,
-    }),
+    dialog(page).getByText(/^Someone you shared with ·/),
   ).not.toHaveCount(0);
   for (const theme of ['light', 'dark']) {
     await page.evaluate(
@@ -158,7 +229,7 @@ test('owner activity has accurate verbs, pagination, focus, both themes and acce
       el.scrollTop = 0;
     });
     await page.screenshot({
-      path: `/Users/ankitacharjee/personal/Project/family-medical-vault/.local/screenshots/activity-${info.project.name}-${theme}.png`,
+      path: info.outputPath(`activity-${info.project.name}-${theme}.png`),
       fullPage: false,
     });
     expect(
@@ -172,7 +243,7 @@ test('owner activity has accurate verbs, pagination, focus, both themes and acce
     ).toBe(true);
   }
   await dialog(page)
-    .getByRole('button', { name: 'Earlier activity', exact: true })
+    .getByRole('button', { name: 'Show earlier', exact: true })
     .click();
   await expect(
     dialog(page).getByRole('heading', {
@@ -181,17 +252,18 @@ test('owner activity has accurate verbs, pagination, focus, both themes and acce
     }),
   ).toBeFocused();
   await expect(
-    dialog(page).getByText('Anonymous link holder · Access recorded'),
+    dialog(page).getByText(/^Someone with your link ·/),
   ).toBeVisible();
-  await dialog(page)
-    .getByRole('button', { name: 'Back to recent activity' })
-    .click();
+  await dialog(page).getByRole('button', { name: 'Back to recent' }).click();
   await expect(
     dialog(page).getByRole('heading', { name: 'Recent activity', exact: true }),
   ).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(
-    page.getByRole('button', { name: 'Document access history', exact: true }),
+    page.getByRole('button', {
+      name: 'Who has seen your records',
+      exact: true,
+    }),
   ).toBeFocused();
   expect(f.errors).toEqual([]);
 });
@@ -201,32 +273,32 @@ test('activity failure retries and ownership denial clears previously visible ro
   const f = await setup(page);
   await open(page);
   f.mode('failed');
-  await dialog(page).getByRole('button', { name: 'Refresh history' }).click();
+  await dialog(page)
+    .getByRole('button', { name: 'Refresh', exact: true })
+    .click();
   await expect(dialog(page).getByRole('alert')).toContainText(
-    'could not be loaded',
+    "Couldn't load your activity",
   );
   await expect(
-    dialog(page).getByText('Document information viewed', { exact: true }),
+    dialog(page).getByText('Looked at a document', { exact: true }),
   ).toHaveCount(0);
   f.mode('empty');
-  await dialog(page).getByRole('button', { name: 'Try history again' }).click();
-  await expect(
-    dialog(page).getByText(
-      'No ordinary document access is recorded in the last 90 days.',
-    ),
-  ).toBeVisible();
+  await dialog(page).getByRole('button', { name: 'Try again' }).click();
+  await expect(dialog(page).getByText('Nothing here yet.')).toBeVisible();
   f.mode('ok');
-  await dialog(page).getByRole('button', { name: 'Refresh history' }).click();
+  await dialog(page)
+    .getByRole('button', { name: 'Refresh', exact: true })
+    .click();
   await expect(
-    dialog(page).getByText('Document information viewed', { exact: true }),
+    dialog(page).getByText('Looked at a document', { exact: true }),
   ).toHaveCount(10);
   f.mode('denied');
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(dialog(page).getByRole('alert')).toContainText(
-    'unavailable for your current access',
+    "You don't have access to this activity.",
   );
   await expect(
-    dialog(page).getByText('Document information viewed', { exact: true }),
+    dialog(page).getByText('Looked at a document', { exact: true }),
   ).toHaveCount(0);
   expect(f.errors).toEqual([]);
 });
@@ -241,7 +313,10 @@ test('delegate does not receive aggregate history entry or request', async ({
     }),
   ).toBeVisible();
   await expect(
-    page.getByRole('button', { name: 'Document access history', exact: true }),
+    page.getByRole('button', {
+      name: 'Who has seen your records',
+      exact: true,
+    }),
   ).toHaveCount(0);
   expect(f.calls()).toBe(0);
 });
@@ -253,22 +328,20 @@ test('wrong-patient response fails closed and 320px viewport remains scrollable'
     await page.setViewportSize({ width: 320, height: 740 });
   f.mode('mismatch');
   await page
-    .getByRole('button', { name: 'Document access history', exact: true })
+    .getByRole('button', { name: 'Who has seen your records', exact: true })
     .click();
   await expect(dialog(page).getByRole('alert')).toContainText(
-    'could not be loaded',
+    "Couldn't load your activity",
   );
   f.mode('ok');
-  await dialog(page).getByRole('button', { name: 'Try history again' }).click();
+  await dialog(page).getByRole('button', { name: 'Try again' }).click();
   await expect(
-    dialog(page).getByRole('button', { name: 'Earlier activity', exact: true }),
+    dialog(page).getByRole('button', { name: 'Show earlier', exact: true }),
   ).toBeVisible();
   await dialog(page)
-    .getByRole('button', { name: 'Earlier activity', exact: true })
+    .getByRole('button', { name: 'Show earlier', exact: true })
     .click();
-  await expect(
-    dialog(page).getByText('Selected shared documents'),
-  ).toBeVisible();
+  await expect(dialog(page).getByText('Documents you shared')).toBeVisible();
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -281,13 +354,13 @@ test('security changes use a separate owner-only feed with both-theme accessible
 }, info) => {
   const f = await setup(page);
   await page
-    .getByRole('button', { name: 'Grant and sharing activity', exact: true })
+    .getByRole('button', { name: 'Changes to sharing and access', exact: true })
     .click();
   await expect(
     dialog(page).getByRole('heading', { name: 'Recent activity', exact: true }),
   ).toBeVisible();
   await expect(
-    dialog(page).getByText('Access grant created', { exact: true }),
+    dialog(page).getByText('Gave someone access', { exact: true }),
   ).toHaveCount(10);
   await expect(dialog(page).getByText(/last 90 days/)).toHaveCount(0);
   for (const theme of ['light', 'dark']) {
@@ -299,7 +372,9 @@ test('security changes use a separate owner-only feed with both-theme accessible
       el.scrollTop = 0;
     });
     await page.screenshot({
-      path: `/Users/ankitacharjee/personal/Project/family-medical-vault/.local/screenshots/security-changes-${info.project.name}-${theme}.png`,
+      path: info.outputPath(
+        `security-changes-${info.project.name}-${theme}.png`,
+      ),
     });
     expect(
       (await new AxeBuilder({ page }).include('[role="dialog"]').analyze())
@@ -307,10 +382,10 @@ test('security changes use a separate owner-only feed with both-theme accessible
     ).toEqual([]);
   }
   await dialog(page)
-    .getByRole('button', { name: 'Earlier activity', exact: true })
+    .getByRole('button', { name: 'Show earlier', exact: true })
     .click();
   await expect(
-    dialog(page).getByText('Sharing link revoked', { exact: true }),
+    dialog(page).getByText('Turned off a sharing link', { exact: true }),
   ).toBeVisible();
   await expect(
     dialog(page).getByRole('heading', {
@@ -321,7 +396,7 @@ test('security changes use a separate owner-only feed with both-theme accessible
   await page.keyboard.press('Escape');
   await expect(
     page.getByRole('button', {
-      name: 'Grant and sharing activity',
+      name: 'Changes to sharing and access',
       exact: true,
     }),
   ).toBeFocused();
@@ -333,27 +408,108 @@ test('security change retries and refresh denial remove prior grant history', as
   const f = await setup(page);
   f.mode('failed');
   await page
-    .getByRole('button', { name: 'Grant and sharing activity', exact: true })
+    .getByRole('button', { name: 'Changes to sharing and access', exact: true })
     .click();
   await expect(dialog(page).getByRole('alert')).toContainText(
-    'could not be loaded',
+    "Couldn't load your activity",
   );
   f.mode('empty');
-  await dialog(page).getByRole('button', { name: 'Try history again' }).click();
-  await expect(
-    dialog(page).getByText('No grant or sharing changes are recorded.'),
-  ).toBeVisible();
+  await dialog(page).getByRole('button', { name: 'Try again' }).click();
+  await expect(dialog(page).getByText('Nothing here yet.')).toBeVisible();
   f.mode('ok');
-  await dialog(page).getByRole('button', { name: 'Refresh history' }).click();
+  await dialog(page)
+    .getByRole('button', { name: 'Refresh', exact: true })
+    .click();
   await expect(
-    dialog(page).getByText('Access grant created', { exact: true }),
+    dialog(page).getByText('Gave someone access', { exact: true }),
   ).toHaveCount(10);
   f.mode('denied');
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(dialog(page).getByRole('alert')).toContainText(
-    'unavailable for your current access',
+    "You don't have access to this activity.",
   );
   await expect(
-    dialog(page).getByText('Access grant created', { exact: true }),
+    dialog(page).getByText('Gave someone access', { exact: true }),
   ).toHaveCount(0);
 });
+
+const forbidden = [
+  /\d{4}-\d\d-\d\dT/,
+  /[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/i,
+  /authenticated|anonymous|recorded|retention|pending/i,
+];
+for (const [button, labels] of [
+  [
+    'Who has seen your records',
+    [
+      'Looked at a document',
+      'Downloaded a copy',
+      'Opened your shared link',
+      'Downloaded from your shared link',
+      'Downloaded a health summary',
+      'Opened your emergency card',
+    ],
+  ],
+  [
+    'Changes to sharing and access',
+    [
+      'Gave someone access',
+      "Stopped someone's access",
+      'Created a sharing link',
+      'Turned off a sharing link',
+      'Moved to Trash',
+      'Restored from Trash',
+      'Allowed automatic reading',
+      'Stopped automatic reading',
+      'Turned on emergency QR',
+      'Turned off emergency QR',
+    ],
+  ],
+] as const)
+  test(`${button} shows every activity in plain words at 360px`, async ({
+    page,
+  }) => {
+    const f = await setup(page);
+    f.mode('all');
+    await page.setViewportSize({ width: 360, height: 780 });
+    await page.getByRole('button', { name: button, exact: true }).click();
+    for (const label of labels)
+      await expect(dialog(page).getByText(label, { exact: true })).toHaveCount(
+        1,
+      );
+    await expect(dialog(page).getByText(/^Today, /)).not.toHaveCount(0);
+    await expect(dialog(page).getByText(/Yesterday, /)).not.toHaveCount(0);
+    if (button === 'Who has seen your records') {
+      for (const who of [
+        'Someone with your link',
+        'Someone who scanned your QR',
+        'Someone you shared with',
+      ])
+        await expect(dialog(page).getByText(who)).not.toHaveCount(0);
+      for (const label of ['Health summary', 'Emergency card'])
+        await expect(
+          dialog(page).getByText(label, { exact: true }),
+        ).toHaveCount(1);
+    }
+    const text = await dialog(page).innerText();
+    for (const pattern of forbidden) expect(text).not.toMatch(pattern);
+    expect(
+      await dialog(page)
+        .locator('time')
+        .evaluateAll((nodes) =>
+          nodes.every(
+            (n) => !Number.isNaN(Date.parse(n.getAttribute('datetime') ?? '')),
+          ),
+        ),
+    ).toBe(true);
+    expect(
+      (await new AxeBuilder({ page }).include('[role="dialog"]').analyze())
+        .violations,
+    ).toEqual([]);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    expect(f.errors).toEqual([]);
+  });

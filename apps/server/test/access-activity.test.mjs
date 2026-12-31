@@ -9,6 +9,7 @@ import {
 } from '@fmv/contracts';
 import {
   AccessActivityService,
+  changeSources,
   decodeActivityCursor,
 } from '../dist/activity/access-activity.service.js';
 import { documentSetup } from './support/document-fixture.mjs';
@@ -172,3 +173,114 @@ test('security change route uses the existing verified-session boundary and stri
     );
     assert.equal(count, 1);
   }));
+
+test('new activity sources pair only with their own kinds, actors and document shape', () => {
+  const patientId = randomUUID(),
+    base = {
+      id: randomUUID(),
+      recordedAt: new Date().toISOString(),
+      documentId: null,
+      documentLabel: null,
+    },
+    page = (e) => ({
+      patientId,
+      events: [{ ...base, ...e }],
+      nextCursor: null,
+    });
+  const summary = {
+      source: 'summary-export',
+      kind: 'summary.exported',
+      actor: 'you',
+    },
+    qr = {
+      source: 'emergency-qr',
+      kind: 'emergency.public-viewed',
+      actor: 'emergency-qr-viewer',
+    };
+  assert.ok(isAccessActivity(page(summary)));
+  assert.ok(
+    isAccessActivity(page({ ...summary, actor: 'authenticated-account' })),
+  );
+  assert.ok(isAccessActivity(page(qr)));
+  for (const bad of [
+    { ...summary, documentId: randomUUID(), documentLabel: 'SYNTHETIC' },
+    { ...summary, actor: 'emergency-qr-viewer' },
+    { ...summary, kind: 'emergency.public-viewed' },
+    { ...qr, actor: 'you' },
+    { ...qr, documentId: randomUUID(), documentLabel: 'SYNTHETIC' },
+    { ...qr, kind: 'summary.exported' },
+    {
+      source: 'document',
+      kind: 'document.viewed',
+      actor: 'emergency-qr-viewer',
+      documentId: randomUUID(),
+      documentLabel: 'SYNTHETIC',
+    },
+    {
+      source: 'shared-link',
+      kind: 'link.opened',
+      actor: 'emergency-qr-viewer',
+    },
+  ])
+    assert.equal(isAccessActivity(page(bad)), false, JSON.stringify(bad));
+  const change = {
+      id: randomUUID(),
+      actor: 'you',
+      recordedAt: new Date().toISOString(),
+      resourceLabel: 'SYNTHETIC title',
+    },
+    changes = (e) => ({
+      patientId,
+      events: [{ ...change, ...e }],
+      nextCursor: null,
+    });
+  for (const [source, kinds] of [
+    ['document-trash', ['document.trashed', 'document.restored']],
+    [
+      'processing-consent',
+      ['processing.consent_granted', 'processing.consent_withdrawn'],
+    ],
+    ['emergency-qr', ['emergency.published', 'emergency.revoked']],
+  ])
+    for (const kind of kinds)
+      assert.ok(isSecurityChanges(changes({ source, kind })));
+  for (const [source, kind] of [
+    ['document-trash', 'processing.consent_granted'],
+    ['processing-consent', 'document.trashed'],
+    ['emergency-qr', 'emergency.public-viewed'],
+    ['grant', 'emergency.revoked'],
+    ['constructor', 'grant.created'],
+    ['__proto__', 'grant.created'],
+    ['summary-export', 'summary.exported'],
+  ])
+    assert.equal(isSecurityChanges(changes({ source, kind })), false);
+  const encode = (source) =>
+    Buffer.from(
+      JSON.stringify({
+        patientId,
+        at: change.recordedAt,
+        source,
+        id: change.id,
+      }),
+    ).toString('base64url');
+  for (const source of ['summary-export', 'emergency-qr'])
+    assert.equal(
+      decodeActivityCursor(encode(source), patientId).source,
+      source,
+    );
+  for (const source of ['document-trash', 'processing-consent', 'emergency-qr'])
+    assert.equal(
+      decodeActivityCursor(encode(source), patientId, changeSources).source,
+      source,
+    );
+  for (const source of ['document-trash', 'processing-consent', 'grant'])
+    assert.throws(
+      () => decodeActivityCursor(encode(source), patientId),
+      (e) => e.getStatus() === 400,
+    );
+  for (const source of ['summary-export', 'document', 'shared-link'])
+    assert.throws(
+      () => decodeActivityCursor(encode(source), patientId, changeSources),
+      (e) => e.getStatus() === 400,
+    );
+});

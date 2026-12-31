@@ -448,3 +448,43 @@ test('successful token operations return no-store responses and keep tokens, ide
       assert.ok(!serialized.includes(value));
     assert.equal(f.events.length, 3);
   }));
+
+test('grant revoke sweeps restore evidence after commit, swallows failure and skips invitations', async () => {
+  for (const [invitation, failCapture] of [
+    [false, false],
+    [false, true],
+    [true, false],
+  ]) {
+    const service = new CaregiverService(null),
+      log = [];
+    let tx = 0;
+    const client = {
+      $executeRaw: async (strings) => {
+        const sql = strings.join('?');
+        log.push([tx, sql]);
+        if (failCapture && sql.includes('capture_grant_revocations'))
+          throw Error('synthetic capture failure');
+        return 1;
+      },
+    };
+    service.db = {
+      $transaction: async (work) => {
+        tx++;
+        if (tx === 1) {
+          log.push([tx, 'revoke']);
+          return {};
+        }
+        return work(client);
+      },
+    };
+    assert.deepEqual(
+      await service.revoke({}, ids.patient, ids.grant, invitation),
+      {},
+    );
+    const capture = log.find(([, sql]) =>
+      sql.includes('capture_grant_revocations'),
+    );
+    if (invitation) assert.equal(capture, undefined);
+    else assert.equal(capture?.[0], 2, 'capture runs after the revoke commits');
+  }
+});

@@ -7,6 +7,18 @@ import {
   validateInitialLedgerPolicyPlan,
 } from './ledger-policy.mjs';
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const kinds = new Set([
+  'link.revoked',
+  'grant.revoked',
+  'emergency.revoked',
+  'document.trashed',
+  'document.restored',
+]);
+// Documents carry their Trash lifecycle step; every other kind has none.
+const validLifecycle = (kind, lifecycle) =>
+  kind.startsWith('document.')
+    ? Number.isSafeInteger(lifecycle) && lifecycle >= 1
+    : lifecycle === null;
 const header = Buffer.from('age-encryption.org/v1\n');
 const fail = () =>
   new Error(
@@ -50,14 +62,15 @@ export async function prepareLedgerEvents(
       throw fail();
     const events = (
       await client.query(
-        'SELECT e.id,e.patient_id,e.resource_id,e.kind,e.occurred_at,fmv.prepare_restore_event(e.id,$1::uuid) AS payload FROM fmv.restore_ledger_events e WHERE NOT EXISTS(SELECT 1 FROM fmv.restore_ledger_publications p WHERE p.event_id=e.id) ORDER BY e.recorded_at,e.id LIMIT 10',
+        'SELECT e.id,e.patient_id,e.resource_id,e.kind,e.lifecycle,e.occurred_at,fmv.prepare_restore_event(e.id,$1::uuid) AS payload FROM fmv.restore_ledger_events e WHERE NOT EXISTS(SELECT 1 FROM fmv.restore_ledger_publications p WHERE p.event_id=e.id) ORDER BY e.recorded_at,e.id LIMIT 10',
         [plan.policyId],
       )
     ).rows;
     if (events.length > 10) throw fail();
     const pending = events.map((event) => {
       if (
-        event.kind !== 'link.revoked' ||
+        !kinds.has(event.kind) ||
+        !validLifecycle(event.kind, event.lifecycle) ||
         !(event.occurred_at instanceof Date) ||
         !Number.isSafeInteger(event.occurred_at.getTime()) ||
         !Buffer.isBuffer(event.payload) ||
@@ -69,7 +82,7 @@ export async function prepareLedgerEvents(
         patientId: event.patient_id,
         resourceId: event.resource_id,
         kind: event.kind,
-        lifecycle: null,
+        lifecycle: event.lifecycle,
         occurredAt: event.occurred_at.getTime(),
       };
       const expected = Buffer.from(

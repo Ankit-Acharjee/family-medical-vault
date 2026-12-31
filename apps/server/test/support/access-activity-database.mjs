@@ -14,6 +14,8 @@ import { TemporaryLinksService } from '../../dist/sharing/temporary-links.servic
 import { OriginalExportService } from '../../dist/documents/original-export.service.js';
 import { DocumentsService } from '../../dist/documents/documents.service.js';
 import { AccessActivityService } from '../../dist/activity/access-activity.service.js';
+import { EmergencyProfileService } from '../../dist/emergency/emergency-profile.service.js';
+import { EmergencyQrService } from '../../dist/emergency/emergency-qr.service.js';
 export async function verifyAccessActivity(runtimeUrl, owner) {
   const runtime = new pg.Client({ connectionString: runtimeUrl.href }),
     people = new PrismaPersonStore(runtimeUrl.href),
@@ -21,7 +23,9 @@ export async function verifyAccessActivity(runtimeUrl, owner) {
     access = new PrismaAccessStore(runtimeUrl.href),
     service = new AccessActivityService(runtimeUrl.href),
     objects = new MemoryObjectStore(),
-    links = new TemporaryLinksService(runtimeUrl.href, objects);
+    links = new TemporaryLinksService(runtimeUrl.href, objects),
+    profiles = new EmergencyProfileService(runtimeUrl.href),
+    qr = new EmergencyQrService(runtimeUrl.href);
   await runtime.connect();
   try {
     const principal = {
@@ -149,6 +153,66 @@ export async function verifyAccessActivity(runtimeUrl, owner) {
       up.documentId,
       new globalThis.AbortController().signal,
     );
+    // SEC-03: summary downloads and emergency card views join the access feed.
+    const summary = async (patientId, account, at) => {
+      const id = randomUUID();
+      await owner.query(
+        `INSERT INTO fmv.summary_export_events(id,patient_id,actor_account_id,request_id,scope,snapshot_sha256,artifact_sha256,bytes,source_document_ids,manual_reading_ids,medication_ids,recorded_at,retention_until)
+         VALUES($1,$2,$3,$4,'patient',$5,$5,10,'{}','{}','{}',$6,$6::timestamptz+interval '90 days')`,
+        [id, patientId, account, randomUUID(), 'a'.repeat(64), at],
+      );
+      return id;
+    };
+    const summaryRecent = await summary(
+        patient.id,
+        actor,
+        new Date(Date.now() - 3000),
+      ),
+      summaryOld = await summary(
+        patient.id,
+        actor,
+        new Date(Date.now() - 91 * 86400000),
+      ),
+      summaryOther = await summary(other.id, reader, new Date());
+    await profiles.save(principal, patient.id, {
+      expectedRevision: 0,
+      requestId: randomUUID(),
+      confirmed: true,
+      fields: {
+        contactName: 'SYNTHETIC contact',
+        contactRelationship: 'SYNTHETIC relation',
+        contactPhone: '+1 555 0100',
+        note: 'SYNTHETIC note',
+      },
+    });
+    const qrExpiry = (
+      await runtime.query("SELECT clock_timestamp()+interval '1 hour' AS at")
+    ).rows[0].at.toISOString();
+    const qrInput = {
+      sourceRevision: 1,
+      fields: ['contactPhone'],
+      expiresAt: qrExpiry,
+    };
+    const card = await qr.create(principal, patient.id, {
+      ...qrInput,
+      previewSha256: (await qr.preview(principal, patient.id, qrInput))
+        .previewSha256,
+      requestId: randomUUID(),
+      confirmed: true,
+    });
+    await qr.inspect(card.token);
+    const oldCardView = (
+      await owner.query(
+        "SELECT id FROM fmv.emergency_publication_events WHERE publication_id=$1 AND kind='emergency.public-viewed'",
+        [card.publication.id],
+      )
+    ).rows[0].id;
+    // A live retention_until leaves only the 90-day window to hide the old view.
+    await owner.query(
+      "UPDATE fmv.emergency_publication_events SET recorded_at=$2,retention_until=clock_timestamp()+interval '1 day' WHERE id=$1",
+      [oldCardView, new Date(Date.now() - 91 * 86400000)],
+    );
+    await qr.inspect(card.token);
     let page = await service.read(principal, patient.id),
       all = [...page.events],
       count = 0;
@@ -163,6 +227,19 @@ export async function verifyAccessActivity(runtimeUrl, owner) {
     assert.equal(all.filter((e) => ids.includes(e.id)).length, 26);
     for (const id of [expired, future, deadline, wrongResource])
       assert.ok(!all.some((e) => e.id === id));
+    const exported = all.filter((e) => e.source === 'summary-export');
+    assert.deepEqual(
+      exported.map((e) => [e.id, e.kind, e.actor, e.documentId]),
+      [[summaryRecent, 'summary.exported', 'you', null]],
+      'Only the recent own-patient summary download is shown',
+    );
+    for (const id of [summaryOld, summaryOther, oldCardView])
+      assert.ok(!all.some((e) => e.id === id));
+    const views = all.filter((e) => e.source === 'emergency-qr');
+    assert.equal(views.length, 1, 'Card views older than 90 days are hidden');
+    assert.equal(views[0].kind, 'emergency.public-viewed');
+    assert.equal(views[0].actor, 'emergency-qr-viewer');
+    assert.equal(views[0].documentLabel, null);
     assert.ok(all.some((e) => e.actor === 'you'));
     assert.ok(all.some((e) => e.actor === 'authenticated-account'));
     assert.ok(
@@ -332,6 +409,52 @@ export async function verifyAccessActivity(runtimeUrl, owner) {
       await caregiverService.onModuleDestroy();
     }
     await links.revoke(principal, patient.id, share.link.id);
+    await qr.revoke(principal, patient.id, card.publication.id);
+    const changeEvent = async (kind, at, of = [patient.id, up.documentId]) => {
+      const id = randomUUID();
+      await owner.query(
+        'INSERT INTO fmv.document_events(id,patient_id,document_id,actor_account_id,kind,occurred_at) VALUES($1,$2,$3,$4,$5,$6)',
+        [id, of[0], of[1], reader, kind, at],
+      );
+      return id;
+    };
+    const oldTrash = await changeEvent('document.trashed', old),
+      oldConsent = await changeEvent('processing.consent_granted', old),
+      restored = await changeEvent('document.restored', new Date()),
+      withdrawn = await changeEvent('processing.consent_withdrawn', new Date());
+    const otherDoc = [other.id, otherUpload.documentId],
+      otherChanges = [
+        await changeEvent('document.trashed', new Date(), otherDoc),
+        await changeEvent('processing.consent_granted', new Date(), otherDoc),
+      ];
+    await profiles.save(delegate, other.id, {
+      expectedRevision: 0,
+      requestId: randomUUID(),
+      confirmed: true,
+      fields: {
+        contactName: null,
+        contactRelationship: null,
+        contactPhone: '+1 555 0101',
+        note: null,
+      },
+    });
+    const otherQrInput = { ...qrInput, fields: ['contactPhone'] };
+    const otherCard = await qr.create(delegate, other.id, {
+      ...otherQrInput,
+      previewSha256: (await qr.preview(delegate, other.id, otherQrInput))
+        .previewSha256,
+      requestId: randomUUID(),
+      confirmed: true,
+    });
+    await qr.revoke(delegate, other.id, otherCard.publication.id);
+    const otherQrEvents = (
+      await owner.query(
+        "SELECT id FROM fmv.emergency_publication_events WHERE publication_id=$1 AND kind IN ('emergency.published','emergency.revoked')",
+        [otherCard.publication.id],
+      )
+    ).rows.map((r) => r.id);
+    assert.equal(otherQrEvents.length, 2);
+    otherChanges.push(...otherQrEvents);
     const securityIds = [];
     for (let i = 0; i < 24; i++) {
       const id = randomUUID();
@@ -364,14 +487,60 @@ export async function verifyAccessActivity(runtimeUrl, owner) {
       'grant.revoked',
       'link.created',
       'link.revoked',
+      'document.trashed',
+      'document.restored',
+      'processing.consent_granted',
+      'processing.consent_withdrawn',
+      'emergency.published',
+      'emergency.revoked',
     ])
-      assert.ok(changed.some((e) => e.kind === kind));
+      assert.ok(
+        changed.some((e) => e.kind === kind),
+        kind,
+      );
+    for (const id of [oldTrash, oldConsent, restored, withdrawn]) {
+      const event = changed.find((e) => e.id === id);
+      assert.equal(
+        event?.resourceLabel,
+        'SYNTHETIC private title.pdf',
+        'Trash and consent changes older than 90 days stay visible',
+      );
+      assert.equal(event.actor, 'authenticated-account');
+    }
+    assert.equal(
+      changed.find((e) => e.id === oldTrash).source,
+      'document-trash',
+    );
+    assert.equal(
+      changed.find((e) => e.id === oldConsent).source,
+      'processing-consent',
+    );
+    for (const id of otherChanges)
+      assert.ok(
+        !changed.some((e) => e.id === id),
+        "Another patient's changes never appear",
+      );
+    const qrChanges = changed.filter((e) => e.source === 'emergency-qr');
+    assert.deepEqual(
+      qrChanges.map((e) => [e.kind, e.actor, e.resourceLabel]),
+      [
+        ['emergency.revoked', 'you', 'Emergency QR card'],
+        ['emergency.published', 'you', 'Emergency QR card'],
+      ],
+    );
     assert.equal(
       new Set(changed.map((e) => e.source + e.id)).size,
       changed.length,
     );
     assert.ok(!JSON.stringify(changed).includes(share.token));
-    assert.ok(!JSON.stringify(changed).includes('private title'));
+    assert.ok(!JSON.stringify(changed).includes(card.token));
+    assert.ok(
+      !JSON.stringify(
+        changed.filter(
+          (e) => !['document-trash', 'processing-consent'].includes(e.source),
+        ),
+      ).includes('private title'),
+    );
     await assert.rejects(
       service.readChanges(delegate, patient.id),
       status(404),
@@ -405,6 +574,8 @@ export async function verifyAccessActivity(runtimeUrl, owner) {
       access.onModuleDestroy(),
       service.onModuleDestroy(),
       links.onModuleDestroy(),
+      profiles.onModuleDestroy(),
+      qr.onModuleDestroy(),
     ]);
   }
 }

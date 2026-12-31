@@ -231,18 +231,27 @@ export class EmergencyQrService implements OnModuleDestroy {
   }
   async revoke(principal: Principal, patientId: string, id: string) {
     if (!isUuid(id)) throw new NotFoundException();
-    const p = patientId.toLowerCase();
-    return this.tx(p, async (db) => {
+    const p = patientId.toLowerCase(),
+      publication = id.toLowerCase();
+    await this.tx(p, async (db) => {
       const actor = await this.owner(db, principal, p),
         [row] = await db.$queryRaw<
           { revokedAt: Date | null }[]
-        >`SELECT revoked_at AS "revokedAt" FROM fmv.emergency_publications WHERE patient_id=${p}::uuid AND id=${id}::uuid`;
+        >`SELECT revoked_at AS "revokedAt" FROM fmv.emergency_publications WHERE patient_id=${p}::uuid AND id=${publication}::uuid`;
       if (!row) throw new NotFoundException();
       if (!row.revokedAt)
-        await db.$executeRaw`UPDATE fmv.emergency_publications SET revoked_at=date_trunc('milliseconds',clock_timestamp()),revoker_account_id=${actor}::uuid WHERE id=${id}::uuid AND patient_id=${p}::uuid`;
-      // Access is denied locally now. Independent restore evidence is not yet complete.
-      return { revoked: true as const, protection: 'pending' as const };
+        await db.$executeRaw`UPDATE fmv.emergency_publications SET revoked_at=date_trunc('milliseconds',clock_timestamp()),revoker_account_id=${actor}::uuid WHERE id=${publication}::uuid AND patient_id=${p}::uuid`;
     });
+    // Denial is committed; a capture failure must never undo it and is retried by the next revoke.
+    try {
+      await this.tx(p, async (db) => {
+        await this.owner(db, principal, p);
+        await db.$executeRaw`SELECT fmv.capture_emergency_qr_revocation(${publication}::uuid)`;
+      });
+    } catch {
+      // The retained revoked row is the durable intent.
+    }
+    return { revoked: true as const, protection: 'pending' as const };
   }
   async inspect(token: unknown): Promise<EmergencyQrPublic> {
     const hash = hashEmergencyQr(token);
