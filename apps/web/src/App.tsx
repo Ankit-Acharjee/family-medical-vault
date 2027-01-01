@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { BrandMark } from './components/ui/brand-mark';
 import {
   Activity,
   ArrowRight,
@@ -243,9 +244,12 @@ export default function App() {
       <aside className="desktop-rail" aria-label="Application sidebar">
         <div className="brand-mark">
           <a className="brand-word" href="#overview">
-            Medical <em>Vault</em>
+            <BrandMark size={36} />
+            <span>
+              Family Medical <em>Vault</em>
+            </span>
           </a>
-          <span className="brand-sub">Family records</span>
+          <span className="brand-sub">Private health records</span>
         </div>
         <nav aria-label="Main navigation">
           {destinations.map((item) => navLink(item, false))}

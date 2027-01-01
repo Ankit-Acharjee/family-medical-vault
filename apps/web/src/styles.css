@@ -317,11 +317,29 @@ p {
   align-self: flex-start;
   min-height: 44px;
   font-family: var(--font-serif-stack);
-  font-size: 24px;
-  line-height: 26px;
+  font-size: 21px;
+  line-height: 24px;
+}
+.brand-word {
+  gap: 10px;
 }
 .brand-word em {
   color: var(--fmv-primary);
+}
+.fv-mark {
+  flex: none;
+}
+.fv-mark-body {
+  fill: #14234b;
+}
+.fv-mark-plus {
+  fill: #faf7f2;
+}
+[data-theme='dark'] .fv-mark-body {
+  fill: #faf7f2;
+}
+[data-theme='dark'] .fv-mark-plus {
+  fill: #14234b;
 }
 .brand-sub {
   color: var(--fmv-text-tertiary);
